@@ -14,6 +14,7 @@ const DEVICE_ID_KEY = 'civilOffDeviceId:v2';
 const LEGACY_USER_ID_KEY = 'civilOffFirebaseUserId:v1';
 const DEVICES_ROOT = 'deviceIds/civiloff';
 const LEGACY_PRESENCE_ROOT = 'presence/civiloff/onlineUsers';
+const ACCESS_REGISTRY_KEY = 'civiloff_access_registry';
 
 const userCountElement = document.querySelector('#userCount');
 const userCounterElement = userCountElement?.closest('.user-counter');
@@ -61,8 +62,8 @@ function getLegacyUserId() {
 
 function countDirectChildren(snapshot) {
   let total = 0;
-  snapshot.forEach(() => {
-    total += 1;
+  snapshot.forEach((child) => {
+    if (child.key !== ACCESS_REGISTRY_KEY) total += 1;
   });
   return total;
 }

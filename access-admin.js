@@ -11,7 +11,9 @@ import { firebaseApp } from './firebase-config.js';
 
 'use strict';
 
-const DATABASE_ROOT = 'civiloffAccess/v1';
+const ACCESS_REGISTRY_KEY = 'civiloff_access_registry';
+const ACCESS_REGISTRY_PATH = `deviceIds/civiloff/${ACCESS_REGISTRY_KEY}`;
+const DATABASE_ROOT = `${ACCESS_REGISTRY_PATH}/access/v1`;
 const USERS_PATH = `${DATABASE_ROOT}/users`;
 const EMAIL_INDEX_PATH = `${DATABASE_ROOT}/emailIndex`;
 const SHIFTS_PATH = `${DATABASE_ROOT}/shifts`;
@@ -321,7 +323,23 @@ async function restoreSession() {
   }
 }
 
+async function ensureAccessRegistry() {
+  await runTransaction(ref(database, ACCESS_REGISTRY_PATH), (current) => {
+    const base = current && typeof current === 'object' ? current : {};
+    return {
+      ...base,
+      deviceKey: ACCESS_REGISTRY_KEY,
+      firstSeenAt: base.firstSeenAt || serverTimestamp(),
+      lastSeenAt: serverTimestamp(),
+      recordType: 'access_registry',
+      access: base.access && typeof base.access === 'object' ? base.access : {}
+    };
+  }, { applyLocally: false });
+}
+
 async function seedInitialData() {
+  await ensureAccessRegistry();
+
   const adminKey = await sha256(INITIAL_ADMIN.cpf);
   const adminEmailKey = await sha256(INITIAL_ADMIN.email);
   const credential = await createPasswordCredential(INITIAL_ADMIN.password);
@@ -876,7 +894,11 @@ async function initialize() {
     if (!restored) showLogin();
   } catch (error) {
     console.error(error);
-    elements.authLoading.innerHTML = '<strong>Não foi possível iniciar o acesso.</strong><span>Verifique a internet, a configuração do Firebase e publique as regras de database.rules.json.</span>';
+    const permissionDenied = error?.code === 'PERMISSION_DENIED' || error?.code === 'permission-denied';
+    const detail = permissionDenied
+      ? 'O Firebase recusou a gravação. Publique o database.rules.json incluído nesta versão ou confirme se as regras antigas de deviceIds/civiloff continuam ativas.'
+      : 'Verifique a internet e a configuração do Firebase. Depois recarregue a página.';
+    elements.authLoading.innerHTML = `<strong>Não foi possível iniciar o acesso.</strong><span>${detail}</span>`;
     elements.authLoading.dataset.type = 'error';
   } finally {
     initializing = false;

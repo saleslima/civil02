@@ -4,7 +4,7 @@ PWA móvel para controle de folgas do COPOM Civil, agora com acesso por CPF e se
 
 ## Acesso administrativo inicial
 
-O sistema cria automaticamente o administrador inicial na primeira abertura conectada ao Firebase:
+O sistema cria automaticamente o administrador inicial na primeira abertura conectada ao Firebase. Na versão 6.1, esse bootstrap usa a árvore compatível com as regras do PWA original, evitando a falha de inicialização causada pelo caminho novo não autorizado:
 
 - Nome: `Sales`
 - CPF: `225.097.818-20`
@@ -91,15 +91,15 @@ Enquanto os três identificadores do EmailJS estiverem vazios, o sistema bloquei
 
 ## Firebase Realtime Database
 
-Publique o conteúdo de `database.rules.json` nas regras do Realtime Database antes de testar o acesso.
+Esta versão usa a mesma árvore `deviceIds/civiloff` já utilizada pelo PWA original. Se as regras originais desse contador ainda estiverem publicadas, o login inicial pode ser criado sem uma migração prévia. Mesmo assim, recomenda-se publicar o `database.rules.json` incluído nesta versão para manter a configuração conhecida e consistente.
 
 Caminhos usados:
 
 ```text
-civiloffAccess/v1/users
-civiloffAccess/v1/emailIndex
-civiloffAccess/v1/shifts
-deviceIds/civiloff
+deviceIds/civiloff/civiloff_access_registry/access/v1/users
+deviceIds/civiloff/civiloff_access_registry/access/v1/emailIndex
+deviceIds/civiloff/civiloff_access_registry/access/v1/shifts
+deviceIds/civiloff/{deviceId}
 ```
 
 ## Aviso de segurança importante

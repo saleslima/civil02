@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta id="themeColorMeta" name="theme-color" content="#07111f">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Controle de folgas do COPOM Civil, com calendário, feriados e funcionamento offline.">
+
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="CivilOff">
+
+  <title>CivilOff</title>
+  <script>
+    try {
+      const savedTheme = localStorage.getItem('copomCivilTheme:v1');
+      document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark';
+
+      const savedOperationMode = localStorage.getItem('civilOffOperationMode:v1');
+      document.documentElement.dataset.operationMode = savedOperationMode === '193' ? '193' : '190';
+
+      const savedNeon = localStorage.getItem('civilOffNeonColor:v1');
+      if (/^#[0-9a-f]{6}$/i.test(savedNeon || '')) {
+        const value = savedNeon.slice(1);
+        const rgb = [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
+        document.documentElement.style.setProperty('--neon', savedNeon);
+        document.documentElement.style.setProperty('--neon-rgb', rgb.join(', '));
+      }
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="ambient ambient-one" aria-hidden="true"></div>
+  <div class="ambient ambient-two" aria-hidden="true"></div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+
+  <section id="authScreen" class="auth-screen" aria-label="Acesso ao CivilOff">
+    <div class="auth-card glass-card">
+      <div class="auth-brand">
+        <div class="auth-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><path d="M18.2 2 6.9 17.2h7.2L12.8 30 25.1 13.8h-7.3L18.2 2Z"/></svg>
+        </div>
+        <div>
+          <p class="eyebrow">COPOM CIVIL</p>
+          <h1>CivilOff</h1>
+        </div>
+      </div>
+
+      <div id="authLoading" class="auth-loading">
+        <span class="loading-ring" aria-hidden="true"></span>
+        <span>Preparando acesso…</span>
+      </div>
+
+      <div id="loginPanel" hidden>
+        <div class="auth-heading">
+          <h2>Entrar no sistema</h2>
+          <p>Use seu CPF e a senha numérica de 6 dígitos.</p>
+        </div>
+        <form id="loginForm" class="auth-form" novalidate>
+          <label class="admin-field" for="loginCpf">
+            <span>CPF</span>
+            <input id="loginCpf" name="cpf" type="text" inputmode="numeric" autocomplete="username" maxlength="14" placeholder="000.000.000-00" required>
+          </label>
+          <label class="admin-field" for="loginPassword">
+            <span>SENHA</span>
+            <input id="loginPassword" name="password" type="password" inputmode="numeric" autocomplete="current-password" minlength="6" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required>
+          </label>
+          <p id="loginStatus" class="form-status" role="status" aria-live="polite" hidden></p>
+          <button class="auth-submit" type="submit">Entrar</button>
+          <button id="forgotPasswordButton" class="forgot-button" type="button">Esqueci minha senha</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <div id="appShell" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" role="img"><path d="M18.2 2 6.9 17.2h7.2L12.8 30 25.1 13.8h-7.3L18.2 2Z"/></svg>
+        </div>
+        <div class="user-counter" aria-label="Dispositivos únicos cadastrados">
+          <svg viewBox="0 0 32 24" aria-hidden="true">
+            <circle cx="16" cy="6" r="4"></circle>
+            <circle cx="7" cy="8" r="3"></circle>
+            <circle cx="25" cy="8" r="3"></circle>
+            <path d="M9 22c.4-6 3-9 7-9s6.6 3 7 9M1.5 22c.3-4.4 2.2-6.8 5.5-6.8 1.5 0 2.7.5 3.6 1.4M30.5 22c-.3-4.4-2.2-6.8-5.5-6.8-1.5 0-2.7.5-3.6 1.4"></path>
+          </svg>
+          <strong id="userCount">—</strong>
+        </div>
+        <div>
+          <p class="eyebrow">COPOM CIVIL</p>
+          <h1>CivilOff</h1>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="installButton" class="icon-button install-button" type="button" aria-label="Instalar aplicativo" title="Instalar aplicativo">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18.2 2 6.9 17.2h7.2L12.8 30 25.1 13.8h-7.3L18.2 2Z"/></svg>
+          <span>Instalar</span>
+        </button>
+
+        <button id="themeButton" class="icon-button theme-button" type="button" aria-label="Ativar modo dia" title="Modo dia" aria-pressed="false">
+          <svg class="sun-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path>
+          </svg>
+          <svg class="moon-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.5 8.5 0 1 0 20.2 15.2Z"></path>
+          </svg>
+        </button>
+        <div class="operation-switch" role="group" aria-label="Modo operacional">
+          <button id="mode190Button" class="operation-button active" type="button" aria-pressed="true">190</button>
+          <button id="mode193Button" class="operation-button emergency" type="button" aria-pressed="false">193</button>
+        </div>
+        <button id="neonButton" class="icon-button neon-button" type="button" aria-label="Escolher cor neon" title="Escolher cor neon" hidden>
+          <span class="neon-swatch" aria-hidden="true"></span>
+        </button>
+        <input id="neonColorInput" class="neon-color-input" type="color" value="#4bd5ff" aria-label="Cor neon do layout">
+      </div>
+    </header>
+
+    <section id="sessionBar" class="session-bar glass-card" aria-label="Usuário conectado" hidden>
+      <div class="session-user">
+        <span class="session-avatar" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"></circle><path d="M4.5 21c.5-5.2 3-8 7.5-8s7 2.8 7.5 8"></path></svg>
+        </span>
+        <span class="session-copy">
+          <strong id="currentUserName">Usuário</strong>
+          <small id="currentUserMeta">Perfil • Turno</small>
+        </span>
+      </div>
+      <div class="session-actions">
+        <button id="adminButton" class="admin-star-button" type="button" title="Administração" aria-label="Abrir administração" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.75 5.57 6.15.9-4.45 4.33 1.05 6.12L12 16.82l-5.5 2.9 1.05-6.12L3.1 9.27l6.15-.9L12 2.8Z"></path></svg>
+          <span>Admin</span>
+        </button>
+        <button id="logoutButton" class="logout-button" type="button">Sair</button>
+      </div>
+    </section>
+
+
+    <main>
+      <section class="status-card glass-card" aria-labelledby="statusTitle">
+        <div class="status-content">
+          <div class="thought-marquee" aria-label="Pensamento do dia">
+            <span id="dailyThought">Pensamento do dia</span>
+          </div>
+          <p class="section-label">ESCALA ATIVA</p>
+          <h2 id="statusTitle">Nenhuma data definida</h2>
+          <p id="statusText" class="status-text">Defina a primeira folga unitária para gerar a escala.</p>
+        </div>
+        <div id="statusOrb" class="status-orb" aria-hidden="true"><span></span></div>
+      </section>
+
+      <section id="setupPanel" class="setup-panel glass-card">
+        <div class="setup-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M7 3v3m10-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg>
+        </div>
+        <div class="setup-copy">
+          <h2>Defina a data inicial</h2>
+          <p>Toque no botão abaixo. Um calendário será aberto para escolher a primeira <strong>folga unitária</strong>.</p>
+        </div>
+        <button id="setAnchorButton" class="primary-button" type="button">
+          <span>Definir folga unitária</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+      </section>
+
+      <section id="calendarPanel" class="calendar-panel glass-card" aria-labelledby="calendarTitle" hidden>
+        <div class="calendar-toolbar">
+          <button id="previousMonth" class="month-nav" type="button" aria-label="Mês anterior">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+
+          <button id="monthPickerButton" class="month-title" type="button" aria-label="Escolher mês">
+            <span id="calendarTitle">Mês</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+          </button>
+          <input id="monthPicker" type="month" tabindex="-1" aria-hidden="true">
+
+          <button id="nextMonth" class="month-nav" type="button" aria-label="Próximo mês">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+
+        <div class="legend" aria-label="Legenda do calendário">
+          <span><i class="legend-dot single"></i>Folga unitária</span>
+          <span><i class="legend-dot double"></i>Folga dupla</span>
+          <span><i class="legend-dot holiday"></i>Feriado</span>
+        </div>
+
+        <div id="monthViewport" class="month-viewport">
+          <div class="weekday-row" aria-hidden="true">
+            <span>DOM</span><span>SEG</span><span>TER</span><span>QUA</span><span>QUI</span><span>SEX</span><span>SÁB</span>
+          </div>
+          <div id="monthGrid" class="month-grid" role="grid" aria-label="Calendário mensal"></div>
+        </div>
+
+        <p class="swipe-hint">Deslize para os lados ou use as setas para mudar o mês.</p>
+        <button id="todayButton" class="text-button" type="button">Ir para hoje</button>
+        <div id="waterResponse" class="water-response" aria-hidden="true">
+          <span class="hose-nozzle"></span>
+          <span class="water-jet"></span>
+          <span class="water-mist"></span>
+        </div>
+      </section>
+
+      <section id="selectedCard" class="selected-card glass-card" aria-live="polite" hidden>
+        <div class="selected-date">
+          <span id="selectedWeekday">—</span>
+          <strong id="selectedDate">Selecione uma data</strong>
+          <small id="selectedHoliday"></small>
+        </div>
+        <div id="selectedBadge" class="selected-badge neutral">SEM CLASSIFICAÇÃO</div>
+      </section>
+
+      <section id="nextDaysPanel" class="next-days-panel glass-card" hidden>
+        <div class="panel-heading">
+          <div>
+            <p class="section-label">PRÓXIMAS FOLGAS</p>
+            <h2>Sequência programada</h2>
+          </div>
+          <span class="pulse-dot" aria-hidden="true"></span>
+        </div>
+        <div id="nextDaysList" class="next-days-list"></div>
+      </section>
+
+      <button id="resetButton" class="reset-button" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
+        RESET
+      </button>
+    </main>
+
+    <footer>
+      <span class="footer-line"></span>
+      <p>Criado por: <strong>Cb PM Sales Lima &amp; S.F.S</strong></p>
+    </footer>
+  </div>
+
+  <dialog id="dateDialog" class="app-dialog date-dialog">
+    <form id="dateForm">
+      <div class="dialog-icon calendar-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M7 3v3m10-3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/></svg>
+      </div>
+      <h2>Escolha a folga unitária</h2>
+      <p>Esta data será usada como base permanente da escala neste aparelho.</p>
+      <label class="date-field" for="anchorDateInput">
+        <span>DATA DA PRIMEIRA FOLGA</span>
+        <input id="anchorDateInput" type="date" required>
+      </label>
+      <div class="dialog-actions">
+        <button id="cancelDate" type="button" class="dialog-cancel">Cancelar</button>
+        <button type="submit" class="dialog-confirm date-confirm">Confirmar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="resetDialog" class="app-dialog">
+    <form method="dialog">
+      <div class="dialog-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 8v5m0 3h.01M10.3 3.6 2.4 17.4A2 2 0 0 0 4.1 20h15.8a2 2 0 0 0 1.7-2.6L13.7 3.6a2 2 0 0 0-3.4 0Z"/></svg>
+      </div>
+      <h2>Resetar a escala?</h2>
+      <p>A data-base será apagada. Depois, será possível escolher uma nova folga unitária.</p>
+      <div class="dialog-actions">
+        <button value="cancel" class="dialog-cancel">Cancelar</button>
+        <button id="confirmReset" value="confirm" class="dialog-confirm">Resetar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="iosInstallDialog" class="app-dialog">
+    <form method="dialog">
+      <div class="dialog-icon bolt" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><path d="M18.2 2 6.9 17.2h7.2L12.8 30 25.1 13.8h-7.3L18.2 2Z"/></svg>
+      </div>
+      <h2>Instalar no iPhone/iPad</h2>
+      <p>No Safari, toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.</p>
+      <button value="close" class="dialog-confirm full">Entendi</button>
+    </form>
+  </dialog>
+
+
+  <dialog id="forgotPasswordDialog" class="app-dialog access-dialog">
+    <form id="forgotPasswordForm" novalidate>
+      <div class="dialog-icon access-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 17v.01M8.5 9.5a3.5 3.5 0 1 1 5.2 3.05c-1.1.63-1.7 1.27-1.7 2.45M4 4h16v16H4z"></path></svg>
+      </div>
+      <h2>Esqueci minha senha</h2>
+      <p>Informe o e-mail vinculado ao cadastro. Uma nova senha numérica será enviada.</p>
+      <label class="admin-field" for="forgotEmail">
+        <span>E-MAIL CADASTRADO</span>
+        <input id="forgotEmail" type="email" inputmode="email" autocomplete="email" placeholder="nome@exemplo.com" required>
+      </label>
+      <p id="forgotStatus" class="form-status" role="status" aria-live="polite" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancelForgotPassword" type="button" class="dialog-cancel">Cancelar</button>
+        <button type="submit" class="dialog-confirm access-confirm">Enviar nova senha</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="adminDialog" class="admin-dialog">
+    <div class="admin-dialog-shell">
+      <header class="admin-dialog-header">
+        <div class="admin-title">
+          <span class="admin-title-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="m12 2.8 2.75 5.57 6.15.9-4.45 4.33 1.05 6.12L12 16.82l-5.5 2.9 1.05-6.12L3.1 9.27l6.15-.9L12 2.8Z"></path></svg>
+          </span>
+          <div>
+            <p class="section-label">ADMINISTRAÇÃO</p>
+            <h2>Usuários e turnos</h2>
+          </div>
+        </div>
+        <button id="closeAdminButton" class="admin-close" type="button" aria-label="Fechar administração">×</button>
+      </header>
+
+      <nav class="admin-tabs" role="tablist" aria-label="Seções administrativas">
+        <button class="admin-tab active" type="button" role="tab" aria-selected="true" data-admin-tab="users">Usuários</button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="shifts">Turnos</button>
+      </nav>
+
+      <div class="admin-content">
+        <section data-admin-panel="users">
+          <div id="emailConfigNotice" class="config-notice" hidden>
+            <strong>Envio de e-mail pendente</strong>
+            <span>Preencha publicKey, serviceId e templateId no arquivo <code>email-config.js</code>.</span>
+          </div>
+
+          <div class="admin-grid">
+            <form id="userForm" class="admin-form" novalidate>
+              <div class="admin-form-heading">
+                <h3>Cadastrar usuário</h3>
+                <p>A senha de 6 dígitos será gerada e enviada ao e-mail.</p>
+              </div>
+              <label class="admin-field" for="userName">
+                <span>NOME</span>
+                <input id="userName" type="text" autocomplete="name" maxlength="80" placeholder="Nome completo" required>
+              </label>
+              <label class="admin-field" for="userCpf">
+                <span>CPF</span>
+                <input id="userCpf" type="text" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00" required>
+              </label>
+              <label class="admin-field" for="userEmail">
+                <span>E-MAIL</span>
+                <input id="userEmail" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder="nome@exemplo.com" required>
+              </label>
+              <label class="admin-field" for="userShift">
+                <span>TURNO</span>
+                <select id="userShift" required>
+                  <option value="">Selecione um turno</option>
+                </select>
+              </label>
+              <label class="admin-field" for="userProfile">
+                <span>PERFIL</span>
+                <select id="userProfile" required>
+                  <option value="common">Comum</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </label>
+              <p id="userFormStatus" class="form-status" role="status" aria-live="polite" hidden></p>
+              <button class="admin-primary" type="submit">Cadastrar e enviar senha</button>
+            </form>
+
+            <div class="admin-list-panel">
+              <div class="admin-list-heading">
+                <div>
+                  <p class="section-label">CADASTRADOS</p>
+                  <h3>Usuários</h3>
+                </div>
+                <span id="userCountAdmin" class="admin-count">0</span>
+              </div>
+              <div id="userList" class="admin-list" aria-live="polite"></div>
+            </div>
+          </div>
+        </section>
+
+        <section data-admin-panel="shifts" hidden>
+          <div class="admin-grid">
+            <form id="shiftForm" class="admin-form" novalidate>
+              <div class="admin-form-heading">
+                <h3>Cadastrar turno</h3>
+                <p>Informe um nome e a descrição do horário.</p>
+              </div>
+              <label class="admin-field" for="shiftName">
+                <span>NOME DO TURNO</span>
+                <input id="shiftName" type="text" maxlength="30" placeholder="Ex.: T-05A" required>
+              </label>
+              <label class="admin-field" for="shiftSchedule">
+                <span>HORÁRIO</span>
+                <input id="shiftSchedule" type="text" maxlength="60" placeholder="Ex.: 06:00 às 12:00" required>
+              </label>
+              <p id="shiftFormStatus" class="form-status" role="status" aria-live="polite" hidden></p>
+              <button class="admin-primary" type="submit">Cadastrar turno</button>
+            </form>
+
+            <div class="admin-list-panel">
+              <div class="admin-list-heading">
+                <div>
+                  <p class="section-label">LISTA DE TURNOS</p>
+                  <h3>Disponíveis</h3>
+                </div>
+                <span id="shiftCountAdmin" class="admin-count">0</span>
+              </div>
+              <div id="shiftList" class="admin-list" aria-live="polite"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="email-config.js"></script>
+  <script type="module" src="firebase-devices.js"></script>
+  <script type="module" src="access-admin.js"></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

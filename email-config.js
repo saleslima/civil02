@@ -13,8 +13,8 @@
 window.CIVILOFF_EMAIL_CONFIG = Object.freeze({
   provider: 'emailjs',
   endpoint: 'https://api.emailjs.com/api/v1.0/email/send',
-  publicKey: '',
-  serviceId: '',
-  templateId: '',
+  publicKey: 'hM3Ta4FMcKReovWuI',
+  serviceId: 'service_ajr1772',
+  templateId: 'template_w6zv5bj',
   senderEmail: 'stqcopomsp@gmail.com'
 });

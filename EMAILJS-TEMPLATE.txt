@@ -1,0 +1,39 @@
+CIVILOFF - CONFIGURAÇÃO DO TEMPLATE EMAILJS
+============================================
+
+Template ID: template_w6zv5bj
+
+No painel EmailJS, configure os campos do template assim:
+
+To Email: {{to_email}}
+From Name: CivilOff
+Reply-To: {{reply_to}}
+Subject: {{subject}}
+
+CORPO RECOMENDADO (mais simples):
+
+{{message}}
+
+O sistema preenche {{message}} automaticamente com:
+- nome
+- CPF
+- senha de 6 dígitos
+- perfil
+- turno
+
+CORPO MANUAL (alternativa):
+
+Olá, {{to_name}}.
+
+Seu acesso ao {{app_name}} foi atualizado.
+CPF: {{cpf}}
+Senha: {{password}}
+Perfil: {{profile}}
+Turno: {{shift}}
+
+Use o CPF e a senha acima para entrar no sistema.
+Por segurança, não compartilhe esta senha.
+
+IMPORTANTE:
+O campo To Email precisa conter {{to_email}} (ou {{email}}). Se o destinatário
+estiver fixo no template, o código não consegue redirecioná-lo para o usuário.

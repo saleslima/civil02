@@ -4,7 +4,7 @@ PWA móvel para controle de folgas do COPOM Civil, agora com acesso por CPF e se
 
 ## Acesso administrativo inicial
 
-O sistema cria automaticamente o administrador inicial na primeira abertura conectada ao Firebase. Na versão 6.1, esse bootstrap usa a árvore compatível com as regras do PWA original, evitando a falha de inicialização causada pelo caminho novo não autorizado:
+O sistema cria automaticamente o administrador inicial na primeira abertura conectada ao Firebase. Na versão 6.2, esse bootstrap usa a árvore compatível com as regras do PWA original, evitando a falha de inicialização causada pelo caminho novo não autorizado:
 
 - Nome: `Sales`
 - CPF: `225.097.818-20`
@@ -41,39 +41,58 @@ O CPF informado é válido e o campo aceita somente números, exibidos com a má
 
 Os turnos são inseridos automaticamente caso ainda não existam.
 
-## Configuração obrigatória do envio de e-mail
+## Configuração do envio de e-mail — EmailJS
 
-A aplicação continua estática e não utiliza Firebase Cloud Functions. O envio é realizado diretamente pelo serviço EmailJS, sem colocar a senha do Gmail no navegador.
+Esta versão já vem com os identificadores informados para o EmailJS:
 
-1. Crie uma conta no EmailJS.
-2. Conecte `stqcopomsp@gmail.com` como serviço Gmail.
-3. Crie um template de e-mail.
-4. Edite `email-config.js` e preencha:
-   - `publicKey`
-   - `serviceId`
-   - `templateId`
+```text
+Public Key: hM3Ta4FMcKReovWuI
+Service ID: service_ajr1772
+Template ID: template_w6zv5bj
+Remetente: stqcopomsp@gmail.com
+```
 
-Variáveis disponíveis para o template:
+A aplicação continua estática e não utiliza Firebase Cloud Functions. O envio é realizado pelo EmailJS. A senha do Gmail não fica no PWA.
+
+### Ajuste obrigatório do template `template_w6zv5bj`
+
+No painel **EmailJS > Email Templates > template_w6zv5bj**, configure:
+
+```text
+To Email: {{to_email}}
+From Name: CivilOff
+Reply-To: {{reply_to}}
+Subject: {{subject}}
+```
+
+No corpo do e-mail, a opção mais simples e compatível é colocar apenas:
+
+```text
+{{message}}
+```
+
+O CivilOff monta `message` completo com nome, CPF, senha, perfil e turno. Se preferir montar o layout manualmente no EmailJS, também estão disponíveis:
 
 ```text
 {{to_email}}
+{{email}}
 {{to_name}}
+{{name}}
 {{password}}
+{{passcode}}
 {{cpf}}
 {{profile}}
 {{shift}}
 {{purpose}}
 {{app_name}}
 {{from_email}}
+{{subject}}
+{{message}}
 ```
 
-Sugestão de assunto:
+**Atenção:** o campo **To Email** do template precisa usar `{{to_email}}` (ou `{{email}}`). Somente enviar `to_email` pelo JavaScript não troca um destinatário que esteja fixo no painel do EmailJS.
 
-```text
-{{purpose}} — CivilOff
-```
-
-Sugestão de corpo:
+Exemplo de corpo manual:
 
 ```text
 Olá, {{to_name}}.
@@ -87,7 +106,7 @@ Turno: {{shift}}
 Por segurança, não compartilhe esta senha.
 ```
 
-Enquanto os três identificadores do EmailJS estiverem vazios, o sistema bloqueia novos cadastros e informa que o envio precisa ser configurado.
+O código também envia `name`, `email`, `message` e `passcode`, para funcionar com templates do EmailJS que tenham sido criados a partir de modelos prontos.
 
 ## Firebase Realtime Database
 

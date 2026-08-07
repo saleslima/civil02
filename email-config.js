@@ -1,12 +1,11 @@
 /*
  * CONFIGURAÇÃO DO ENVIO DE E-MAIL (EmailJS)
  *
- * 1. Crie uma conta em https://www.emailjs.com/.
- * 2. Conecte o Gmail stqcopomsp@gmail.com como serviço de e-mail.
- * 3. Crie um template que utilize estas variáveis:
- *    {{to_email}}, {{to_name}}, {{password}}, {{cpf}}, {{profile}},
- *    {{shift}}, {{purpose}}, {{app_name}} e {{from_email}}.
- * 4. Preencha abaixo a chave pública, o ID do serviço e o ID do template.
+ * IMPORTANTE NO PAINEL DO EMAILJS (template_w6zv5bj):
+ * - campo "To Email": {{to_email}}  (ou {{email}})
+ * - assunto sugerido: {{subject}}
+ * - corpo pode usar {{message}} ou as variáveis individuais
+ *   {{to_name}}, {{password}}, {{cpf}}, {{profile}} e {{shift}}.
  *
  * A senha do Gmail NUNCA deve ser colocada neste arquivo.
  */

@@ -233,6 +233,58 @@ async function sendPasswordEmail({ user, password, purpose }) {
   }
 
   const shift = shiftsCache[user.shiftId];
+  const cpf = user.cpfMasked || formatCpf(user.cpf);
+  const profile = user.profile === 'admin' ? 'Admin' : 'Comum';
+  const shiftText = shift ? `${shift.name} — ${shift.schedule}` : 'Não informado';
+  const senderEmail = config.senderEmail || 'stqcopomsp@gmail.com';
+  const subject = `${purpose} — CivilOff`;
+  const message = [
+    `Olá, ${user.name}.`,
+    '',
+    `Seu acesso ao CivilOff foi ${purpose === 'Cadastro de usuário' ? 'criado' : 'atualizado'}.`,
+    `CPF: ${cpf}`,
+    `Senha: ${password}`,
+    `Perfil: ${profile}`,
+    `Turno: ${shiftText}`,
+    '',
+    'Use o CPF e a senha acima para entrar no sistema.',
+    'Por segurança, não compartilhe esta senha.'
+  ].join('\n');
+
+  // Enviamos tanto os nomes específicos do CivilOff quanto os nomes mais
+  // comuns dos templates prontos do EmailJS (name/email/message/passcode).
+  // Assim, o template funciona mesmo se tiver sido criado a partir de um
+  // modelo padrão, desde que o campo "To Email" use {{to_email}} ou {{email}}.
+  const templateParams = {
+    to_email: user.email,
+    email: user.email,
+    recipient_email: user.email,
+    user_email: user.email,
+
+    to_name: user.name,
+    name: user.name,
+    user_name: user.name,
+
+    password,
+    passcode: password,
+    code: password,
+
+    cpf,
+    user_cpf: cpf,
+    profile,
+    perfil: profile,
+    shift: shiftText,
+    turno: shiftText,
+
+    purpose,
+    app_name: 'CivilOff',
+    from_email: senderEmail,
+    reply_to: senderEmail,
+    subject,
+    title: subject,
+    message
+  };
+
   const response = await fetch(config.endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -240,26 +292,20 @@ async function sendPasswordEmail({ user, password, purpose }) {
       service_id: config.serviceId,
       template_id: config.templateId,
       user_id: config.publicKey,
-      template_params: {
-        to_email: user.email,
-        to_name: user.name,
-        password,
-        cpf: user.cpfMasked || formatCpf(user.cpf),
-        profile: user.profile === 'admin' ? 'Admin' : 'Comum',
-        shift: shift ? `${shift.name} — ${shift.schedule}` : 'Não informado',
-        purpose,
-        app_name: 'CivilOff',
-        from_email: config.senderEmail || 'stqcopomsp@gmail.com'
-      }
+      template_params: templateParams
     })
   });
 
+  const detail = await response.text().catch(() => '');
   if (!response.ok) {
-    const detail = await response.text().catch(() => '');
     const error = new Error(`Falha no envio do e-mail${detail ? `: ${detail}` : '.'}`);
     error.code = 'EMAIL_SEND_FAILED';
     throw error;
   }
+
+  // A API do EmailJS responde 200/OK quando aceita o envio. Isso confirma
+  // o processamento da solicitação, não a entrega final na caixa postal.
+  return { ok: true, detail: detail || 'OK' };
 }
 
 function profileLabel(profile) {

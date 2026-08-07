@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'civiloff-v6.1.0';
+const CACHE_NAME = 'civiloff-v6.2.0';
 const APP_SHELL = [
   './',
   './index.html',

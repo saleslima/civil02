@@ -21,10 +21,13 @@ let currentUserKey = '';
 let currentUser = null;
 let unsubscribeInbox = null;
 let unsubscribeAdminRequests = null;
+let unsubscribeAdminDocs = null;
 let inboxCache = {};
 let adminRequestsCache = {};
+let adminDocsCache = {};
 let openDocumentId = '';
 let openDocumentData = null;
+let jsPdfLoader = null;
 
 const els = {
   trocaButton: document.querySelector('#trocaButton'),
@@ -44,6 +47,9 @@ const els = {
   adminEmpty: document.querySelector('#trocaAdminEmpty'),
   adminCount: document.querySelector('#trocaAdminCount'),
   adminBadge: document.querySelector('#adminTrocasBadge'),
+  signedList: document.querySelector('#trocaSignedList'),
+  signedEmpty: document.querySelector('#trocaSignedEmpty'),
+  signedCount: document.querySelector('#trocaSignedCount'),
   docDialog: document.querySelector('#trocaDocDialog'),
   docMeta: document.querySelector('#trocaDocMeta'),
   docSignAreas: document.querySelector('#trocaDocSignAreas'),
@@ -128,8 +134,15 @@ function pendingMessages() {
 function pendingAdminRequests() {
   return Object.entries(adminRequestsCache)
     .map(([id, request]) => ({ id, ...request }))
-    .filter((request) => request.status === 'accepted' && request.adminStatus !== 'acknowledged')
+    .filter((request) => request.status === 'accepted' && request.adminStatus !== 'acknowledged' && request.adminStatus !== 'signed')
     .sort((a, b) => (Number(b.acceptedAt) || Number(b.updatedAt) || 0) - (Number(a.acceptedAt) || Number(a.updatedAt) || 0));
+}
+
+function completedAdminDocuments() {
+  return Object.entries(adminDocsCache)
+    .map(([id, doc]) => ({ id, ...doc }))
+    .filter((doc) => doc.status === 'completed')
+    .sort((a, b) => (Number(b.updatedAt) || Number(b.createdAt) || 0) - (Number(a.updatedAt) || Number(a.createdAt) || 0));
 }
 
 function updateAdminBadge(count) {
@@ -255,6 +268,53 @@ function renderAdminList() {
   });
 }
 
+function renderSignedAdminList() {
+  if (!els.signedList) return;
+  const docs = completedAdminDocuments();
+  els.signedList.replaceChildren();
+  if (els.signedEmpty) els.signedEmpty.hidden = docs.length > 0;
+  if (els.signedCount) els.signedCount.textContent = String(docs.length);
+
+  docs.forEach((doc) => {
+    const card = document.createElement('article');
+    card.className = 'admin-list-card';
+
+    const info = document.createElement('div');
+    const strong = document.createElement('strong');
+    strong.textContent = `${doc.partyA?.name || 'Solicitante'} ↔ ${doc.partyB?.name || 'Aceitante'}`;
+    const span = document.createElement('span');
+    span.textContent = `${formatDateBr(doc.date)} • ${doc.targetShiftName || ''}`;
+    const tags = document.createElement('div');
+    tags.className = 'admin-tags';
+    const ok = document.createElement('small');
+    ok.className = 'troca-ok-tag';
+    ok.textContent = 'OK';
+    const tagShift = document.createElement('small');
+    tagShift.textContent = `De: ${doc.fromShiftName || '—'}`;
+    tags.append(ok, tagShift);
+    info.append(strong, span, tags);
+
+    const actions = document.createElement('div');
+    actions.className = 'admin-list-actions';
+
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'admin-action';
+    viewBtn.textContent = 'Visualizar';
+    viewBtn.addEventListener('click', () => openDocument(doc.id));
+
+    const pdfBtn = document.createElement('button');
+    pdfBtn.type = 'button';
+    pdfBtn.className = 'admin-action';
+    pdfBtn.textContent = 'Baixar PDF';
+    pdfBtn.addEventListener('click', () => downloadDocumentPdf(doc));
+
+    actions.append(viewBtn, pdfBtn);
+    card.append(info, actions);
+    els.signedList.appendChild(card);
+  });
+}
+
 function subscribeInbox() {
   if (unsubscribeInbox) {
     unsubscribeInbox();
@@ -279,9 +339,15 @@ function subscribeAdminRequests() {
     unsubscribeAdminRequests();
     unsubscribeAdminRequests = null;
   }
+  if (unsubscribeAdminDocs) {
+    unsubscribeAdminDocs();
+    unsubscribeAdminDocs = null;
+  }
   adminRequestsCache = {};
+  adminDocsCache = {};
   updateAdminBadge(0);
   renderAdminList();
+  renderSignedAdminList();
 
   if (currentUser?.profile !== 'admin') return;
 
@@ -290,6 +356,13 @@ function subscribeAdminRequests() {
     renderAdminList();
   }, (error) => {
     console.warn('[CivilOff] Trocas admin:', error);
+  });
+
+  unsubscribeAdminDocs = onValue(ref(database, TROCAS_DOCS_PATH), (snapshot) => {
+    adminDocsCache = snapshot.val() || {};
+    renderSignedAdminList();
+  }, (error) => {
+    console.warn('[CivilOff] Documentos admin:', error);
   });
 }
 
@@ -709,13 +782,116 @@ async function savePartySignature(partyKey, canvas) {
     };
     await update(ref(database, `${TROCAS_DOCS_PATH}/${openDocumentId}`), patch);
 
+    if (bothDone) {
+      await update(ref(database, `${TROCAS_REQUESTS_PATH}/${openDocumentId}`), {
+        adminStatus: 'signed',
+        documentStatus: 'completed',
+        updatedAt: serverTimestamp()
+      });
+    }
+
     const refreshed = await get(ref(database, `${TROCAS_DOCS_PATH}/${openDocumentId}`));
     openDocumentData = refreshed.val();
     renderDocument(openDocumentData);
-    setStatus(els.docStatus, 'Assinatura salva.', 'success');
+    setStatus(els.docStatus, bothDone ? 'Documento completo. Supervisão pode visualizar/baixar.' : 'Assinatura salva.', 'success');
   } catch (error) {
     console.error(error);
     setStatus(els.docStatus, error.message || 'Não foi possível salvar a assinatura.', 'error');
+  }
+}
+
+function loadJsPdf() {
+  if (window.jspdf?.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  if (jsPdfLoader) return jsPdfLoader;
+  jsPdfLoader = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+    script.async = true;
+    script.onload = () => {
+      const JsPDF = window.jspdf?.jsPDF;
+      if (!JsPDF) {
+        reject(new Error('Biblioteca PDF indisponível.'));
+        return;
+      }
+      resolve(JsPDF);
+    };
+    script.onerror = () => reject(new Error('Falha ao carregar gerador de PDF.'));
+    document.head.appendChild(script);
+  });
+  return jsPdfLoader;
+}
+
+async function downloadDocumentPdf(doc) {
+  if (!doc) return;
+  try {
+    const JsPDF = await loadJsPdf();
+    const pdf = new JsPDF({ unit: 'mm', format: 'a4' });
+    const margin = 18;
+    let y = 22;
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(16);
+    pdf.text('Termo de troca de serviço', margin, y);
+    y += 8;
+
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(10);
+    pdf.setTextColor(120);
+    pdf.text('Documento interno CivilOff — sem validade jurídica.', margin, y);
+    pdf.setTextColor(0);
+    y += 12;
+
+    const lines = [
+      `Status: OK`,
+      `Data da troca: ${formatDateBr(doc.date)}`,
+      `Turno de origem: ${doc.fromShiftName || '—'}`,
+      `Turno desejado: ${doc.targetShiftName || '—'}`,
+      `Supervisão: ${doc.adminAckByName || '—'}`,
+      `Solicitante: ${doc.partyA?.name || '—'}`,
+      `Aceitante: ${doc.partyB?.name || '—'}`
+    ];
+
+    pdf.setFontSize(11);
+    lines.forEach((line) => {
+      pdf.text(line, margin, y);
+      y += 7;
+    });
+
+    y += 6;
+    const addSignature = (party, label) => {
+      if (y > 230) {
+        pdf.addPage();
+        y = 22;
+      }
+      pdf.setFont('helvetica', 'bold');
+      pdf.text(`${label}: ${party?.name || '—'}`, margin, y);
+      y += 4;
+      if (party?.signature) {
+        try {
+          pdf.addImage(party.signature, 'JPEG', margin, y, 90, 34);
+          y += 40;
+        } catch {
+          pdf.setFont('helvetica', 'normal');
+          pdf.text('(Assinatura registrada)', margin, y + 8);
+          y += 16;
+        }
+      } else {
+        pdf.setFont('helvetica', 'normal');
+        pdf.text('(Sem assinatura)', margin, y + 8);
+        y += 16;
+      }
+    };
+
+    addSignature(doc.partyA, 'Assinatura solicitante');
+    addSignature(doc.partyB, 'Assinatura aceitante');
+
+    const fileDate = (doc.date || 'troca').replace(/-/g, '');
+    const safeA = String(doc.partyA?.name || 'A').replace(/[^\wÀ-ÿ-]+/gi, '_').slice(0, 20);
+    const safeB = String(doc.partyB?.name || 'B').replace(/[^\wÀ-ÿ-]+/gi, '_').slice(0, 20);
+    pdf.save(`troca_${fileDate}_${safeA}_${safeB}.pdf`);
+  } catch (error) {
+    console.error(error);
+    window.alert(error.message || 'Não foi possível gerar o PDF.');
   }
 }
 

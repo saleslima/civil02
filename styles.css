@@ -2998,6 +2998,13 @@ html[data-operation-mode="193"].water-phase .calendar-day.double-off .fire-layer
   font-weight: 750;
 }
 
+.troca-ok-tag {
+  color: #05121b !important;
+  background: rgba(90, 242, 177, .85) !important;
+  font-weight: 900 !important;
+  letter-spacing: .04em;
+}
+
 .access-dialog .access-icon {
   border-color: rgba(75, 213, 255, .3);
   color: var(--cyan);

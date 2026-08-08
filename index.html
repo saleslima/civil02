@@ -376,6 +376,10 @@
       <nav class="admin-tabs" role="tablist" aria-label="Seções administrativas">
         <button class="admin-tab active" type="button" role="tab" aria-selected="true" data-admin-tab="users">Usuários</button>
         <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="shifts">Turnos</button>
+        <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-tab="trocas">
+          Trocas
+          <strong id="adminTrocasBadge" class="admin-tab-badge" hidden>0</strong>
+        </button>
       </nav>
 
       <div class="admin-content">
@@ -464,7 +468,37 @@
             </div>
           </div>
         </section>
+
+        <section data-admin-panel="trocas" hidden>
+          <div class="admin-list-panel admin-trocas-panel">
+            <div class="admin-list-heading">
+              <div>
+                <p class="section-label">TROCAS ACEITAS</p>
+                <h3>Aguardando ciente</h3>
+              </div>
+              <span id="trocaAdminCount" class="admin-count">0</span>
+            </div>
+            <p id="trocaAdminEmpty" class="troca-inbox-empty">Nenhuma troca aceita aguardando supervisão.</p>
+            <div id="trocaAdminList" class="admin-list" aria-live="polite"></div>
+          </div>
+        </section>
       </div>
+    </div>
+  </dialog>
+
+  <dialog id="trocaDocDialog" class="app-dialog troca-doc-dialog">
+    <div class="troca-doc-shell">
+      <header class="troca-inbox-header">
+        <div>
+          <p class="section-label">DOCUMENTO INTERNO</p>
+          <h2>Termo de troca de serviço</h2>
+        </div>
+        <button id="closeTrocaDoc" class="admin-close" type="button" aria-label="Fechar documento">×</button>
+      </header>
+      <p class="troca-doc-disclaimer">Registro interno do app. Sem validade jurídica.</p>
+      <div id="trocaDocMeta" class="troca-doc-meta"></div>
+      <div id="trocaDocSignAreas" class="troca-doc-sign-areas"></div>
+      <p id="trocaDocStatus" class="form-status" role="status" aria-live="polite" hidden></p>
     </div>
   </dialog>
 
@@ -472,11 +506,11 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
-  <script src="email-config.js?v=636"></script>
-  <script type="module" src="firebase-devices.js?v=636"></script>
-  <script type="module" src="access-admin.js?v=636"></script>
-  <script type="module" src="firebase-schedule.js?v=636"></script>
-  <script type="module" src="firebase-troca.js?v=636"></script>
-  <script src="app.js?v=636" defer></script>
+  <script src="email-config.js?v=637"></script>
+  <script type="module" src="firebase-devices.js?v=637"></script>
+  <script type="module" src="access-admin.js?v=637"></script>
+  <script type="module" src="firebase-schedule.js?v=637"></script>
+  <script type="module" src="firebase-troca.js?v=637"></script>
+  <script src="app.js?v=637" defer></script>
 </body>
 </html>

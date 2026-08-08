@@ -121,6 +121,7 @@ civiloff/v1/shifts
 civiloff/v1/schedules/{userKey}
 civiloff/v1/trocas/requests/{requestId}
 civiloff/v1/trocas/inbox/{userKey}/{messageId}
+civiloff/v1/trocas/documents/{requestId}
 civiloff/devices/{deviceId}
 civiloff/meta
 ```

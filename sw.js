@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'civiloff-v6.3.0-troca';
+const CACHE_NAME = 'civiloff-v6.3.1-troca-doc';
 const APP_SHELL = [
   './',
   './index.html',

@@ -2880,6 +2880,124 @@ html[data-operation-mode="193"].water-phase .calendar-day.double-off .fire-layer
   background: rgba(75, 213, 255, .07);
 }
 
+.admin-tab {
+  position: relative;
+}
+
+.admin-tab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff5d72;
+  color: #fff;
+  font-size: .58rem;
+  font-weight: 850;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.admin-trocas-panel {
+  width: min(100%, 720px);
+  margin: 0 auto;
+}
+
+.troca-doc-dialog {
+  width: min(720px, calc(100vw - 20px));
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.troca-doc-shell {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  max-height: min(86vh, 860px);
+  overflow: auto;
+}
+
+.troca-doc-disclaimer {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 213, 31, .22);
+  color: var(--yellow);
+  background: rgba(255, 213, 31, .07);
+  font-size: .72rem;
+}
+
+.troca-doc-meta {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .03);
+}
+
+.troca-doc-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: .78rem;
+}
+
+.troca-doc-row span {
+  color: var(--muted);
+}
+
+.troca-doc-sign-areas {
+  display: grid;
+  gap: 12px;
+}
+
+.troca-sign-block {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .03);
+}
+
+.troca-sign-block h3 {
+  margin: 0 0 4px;
+  font-size: .88rem;
+}
+
+.troca-signature-canvas {
+  display: block;
+  width: 100%;
+  height: 150px;
+  margin-top: 10px;
+  border-radius: 12px;
+  border: 1px dashed rgba(75, 213, 255, .35);
+  background: #f7fbff;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.troca-signature-image {
+  display: block;
+  width: 100%;
+  max-height: 150px;
+  margin-top: 10px;
+  object-fit: contain;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+
+.troca-sign-done {
+  margin: 8px 0 0;
+  color: var(--green);
+  font-size: .72rem;
+  font-weight: 750;
+}
+
 .access-dialog .access-icon {
   border-color: rgba(75, 213, 255, .3);
   color: var(--cyan);

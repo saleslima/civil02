@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'civiloff-v6.2.0';
+const CACHE_NAME = 'civiloff-v6.3.0-troca';
 const APP_SHELL = [
   './',
   './index.html',
@@ -8,10 +8,13 @@ const APP_SHELL = [
   './app.js',
   './firebase-config.js',
   './firebase-devices.js',
+  './firebase-schedule.js',
+  './firebase-troca.js',
   './access-admin.js',
   './email-config.js',
   './manifest.webmanifest',
   './icons/favicon.svg',
+  './icons/troca.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
@@ -33,16 +36,36 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+function isAppScript(pathname) {
+  return (
+    pathname.endsWith('/email-config.js')
+    || pathname.endsWith('/access-admin.js')
+    || pathname.endsWith('/app.js')
+    || pathname.endsWith('/firebase-config.js')
+    || pathname.endsWith('/firebase-devices.js')
+    || pathname.endsWith('/firebase-schedule.js')
+    || pathname.endsWith('/firebase-troca.js')
+    || pathname.endsWith('/firebase-presence.js')
+    || pathname.endsWith('/sw.js')
+    || pathname.endsWith('/index.html')
+    || pathname.endsWith('/')
+  );
+}
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const requestUrl = new URL(event.request.url);
-  if (requestUrl.pathname.endsWith('/email-config.js')) {
+
+  // Scripts e HTML: rede primeiro, para correções de e-mail/login entrarem em vigor.
+  if (isAppScript(requestUrl.pathname)) {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
           return response;
         })
         .catch(() => caches.match(event.request))

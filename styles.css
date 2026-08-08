@@ -2569,6 +2569,55 @@ html[data-operation-mode="193"].water-phase .calendar-day.double-off .fire-layer
   background: rgba(75, 213, 255, .065);
 }
 
+.password-issue-title,
+.password-issue-meta,
+.password-issue-secret,
+.password-issue-hint {
+  display: block;
+}
+
+.password-issue-title {
+  margin-bottom: 6px;
+}
+
+.password-issue-secret {
+  margin: 8px 0;
+  font-size: .95rem;
+  letter-spacing: .06em;
+}
+
+.password-issue-hint {
+  opacity: .9;
+  font-weight: 650;
+}
+
+.password-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.password-action-btn,
+.password-action-link {
+  appearance: none;
+  border: 1px solid rgba(75, 213, 255, .28);
+  background: rgba(75, 213, 255, .1);
+  color: inherit;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 760;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.password-action-btn:active,
+.password-action-link:active {
+  transform: translateY(1px);
+}
+
 .session-bar {
   display: flex;
   align-items: center;
@@ -2577,6 +2626,14 @@ html[data-operation-mode="193"].water-phase .calendar-day.double-off .fire-layer
   margin-bottom: 14px;
   padding: 11px 13px;
   border-radius: 18px;
+}
+
+.admin-firebase-hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: .68rem;
+  font-weight: 650;
+  letter-spacing: .02em;
 }
 
 .session-user {
@@ -2624,11 +2681,16 @@ html[data-operation-mode="193"].water-phase .calendar-day.double-off .fire-layer
 }
 
 .session-actions {
+  display: flex;
   flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 7px;
 }
 
 .admin-star-button,
+.troca-button,
+.troca-inbox-button,
 .logout-button,
 .admin-action,
 .admin-close,
@@ -2637,6 +2699,8 @@ html[data-operation-mode="193"].water-phase .calendar-day.double-off .fire-layer
 }
 
 .admin-star-button,
+.troca-button,
+.troca-inbox-button,
 .logout-button {
   display: inline-flex;
   align-items: center;
@@ -2660,11 +2724,160 @@ html[data-operation-mode="193"].water-phase .calendar-day.double-off .fire-layer
   fill: currentColor;
 }
 
+.troca-button,
+.troca-inbox-button {
+  position: relative;
+  gap: 5px;
+  padding: 0 10px;
+  border: 1px solid rgba(75, 213, 255, .3);
+  color: var(--cyan);
+  background: rgba(75, 213, 255, .08);
+}
+
+.troca-button img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.troca-inbox-button svg {
+  width: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.troca-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff5d72;
+  color: #fff;
+  font-size: .62rem;
+  font-weight: 850;
+  line-height: 18px;
+  text-align: center;
+}
+
 .logout-button {
   padding: 0 11px;
   border: 1px solid rgba(255, 93, 114, .25);
   color: #ff8999;
   background: rgba(255, 93, 114, .06);
+}
+
+.troca-dialog-icon {
+  display: grid;
+  place-items: center;
+  background: rgba(75, 213, 255, .08);
+  border: 1px solid rgba(75, 213, 255, .25);
+}
+
+.troca-inbox-dialog {
+  width: min(920px, calc(100vw - 24px));
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.troca-inbox-shell {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  max-height: min(78vh, 720px);
+  overflow: auto;
+}
+
+.troca-inbox-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.troca-inbox-header h2 {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+}
+
+.troca-inbox-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: .78rem;
+}
+
+.troca-inbox-list {
+  display: grid;
+  gap: 10px;
+}
+
+.troca-message-card {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .03);
+}
+
+.troca-message-card h3 {
+  margin: 0 0 4px;
+  font-size: .88rem;
+}
+
+.troca-message-meta,
+.troca-message-from {
+  margin: 0;
+  color: var(--muted);
+  font-size: .72rem;
+  line-height: 1.4;
+}
+
+.troca-message-from {
+  margin-top: 4px;
+}
+
+.troca-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.troca-action {
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .04);
+  color: inherit;
+  font: inherit;
+  font-size: .72rem;
+  font-weight: 780;
+  cursor: pointer;
+}
+
+.troca-action.accept {
+  border-color: rgba(90, 242, 177, .3);
+  color: var(--green);
+  background: rgba(90, 242, 177, .08);
+}
+
+.troca-action.remove {
+  border-color: rgba(255, 93, 114, .28);
+  color: #ff9aaa;
+  background: rgba(255, 93, 114, .08);
+}
+
+.troca-action.close {
+  border-color: rgba(75, 213, 255, .25);
+  color: var(--cyan);
+  background: rgba(75, 213, 255, .07);
 }
 
 .access-dialog .access-icon {
@@ -3011,11 +3224,15 @@ html[data-theme="light"] .admin-list-card {
     max-width: 42vw;
   }
 
-  .admin-star-button span {
+  .admin-star-button span,
+  .troca-button span,
+  .troca-inbox-button span {
     display: none;
   }
 
-  .admin-star-button {
+  .admin-star-button,
+  .troca-button,
+  .troca-inbox-button {
     width: 38px;
     padding: 0;
   }

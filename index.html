@@ -138,6 +138,15 @@
         </span>
       </div>
       <div class="session-actions">
+        <button id="trocaButton" class="troca-button" type="button" title="Solicitar troca" aria-label="Solicitar troca de serviço" hidden>
+          <img src="icons/troca.png" alt="" width="22" height="22" decoding="async">
+          <span>Troca</span>
+        </button>
+        <button id="trocaInboxButton" class="troca-inbox-button" type="button" title="Mensagens de troca" aria-label="Mensagens de troca" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zm0 0 8 7 8-7"></path></svg>
+          <span>Msgs</span>
+          <strong id="trocaInboxBadge" class="troca-badge" hidden>0</strong>
+        </button>
         <button id="adminButton" class="admin-star-button" type="button" title="Administração" aria-label="Abrir administração" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.75 5.57 6.15.9-4.45 4.33 1.05 6.12L12 16.82l-5.5 2.9 1.05-6.12L3.1 9.27l6.15-.9L12 2.8Z"></path></svg>
           <span>Admin</span>
@@ -289,6 +298,46 @@
   </dialog>
 
 
+  <dialog id="trocaRequestDialog" class="app-dialog access-dialog">
+    <form id="trocaRequestForm" novalidate>
+      <div class="dialog-icon troca-dialog-icon" aria-hidden="true">
+        <img src="icons/troca.png" alt="" width="40" height="40" decoding="async">
+      </div>
+      <h2>Solicitar troca</h2>
+      <p>Escolha o dia, o mês e o turno. Quem estiver nesse turno e sem folga nesse dia receberá a mensagem.</p>
+      <label class="admin-field" for="trocaDateInput">
+        <span>DIA E MÊS</span>
+        <input id="trocaDateInput" type="date" required>
+      </label>
+      <label class="admin-field" for="trocaShiftSelect">
+        <span>TURNO DESEJADO</span>
+        <select id="trocaShiftSelect" required>
+          <option value="">Selecione o turno</option>
+        </select>
+      </label>
+      <p id="trocaRequestStatus" class="form-status" role="status" aria-live="polite" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancelTrocaRequest" type="button" class="dialog-cancel">Cancelar</button>
+        <button type="submit" class="dialog-confirm access-confirm">Enviar pedido</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="trocaInboxDialog" class="app-dialog troca-inbox-dialog">
+    <div class="troca-inbox-shell">
+      <header class="troca-inbox-header">
+        <div>
+          <p class="section-label">TROCAS</p>
+          <h2>Pedidos recebidos</h2>
+        </div>
+        <button id="closeTrocaInbox" class="admin-close" type="button" aria-label="Fechar mensagens">×</button>
+      </header>
+      <p id="trocaInboxEmpty" class="troca-inbox-empty">Nenhuma solicitação de troca no momento.</p>
+      <div id="trocaInboxList" class="troca-inbox-list" aria-live="polite"></div>
+    </div>
+  </dialog>
+
+
   <dialog id="forgotPasswordDialog" class="app-dialog access-dialog">
     <form id="forgotPasswordForm" novalidate>
       <div class="dialog-icon access-icon" aria-hidden="true">
@@ -318,6 +367,7 @@
           <div>
             <p class="section-label">ADMINISTRAÇÃO</p>
             <h2>Usuários e turnos</h2>
+            <p id="firebaseProjectHint" class="admin-firebase-hint">Firebase: civilcop-ec5b1</p>
           </div>
         </div>
         <button id="closeAdminButton" class="admin-close" type="button" aria-label="Fechar administração">×</button>
@@ -331,8 +381,8 @@
       <div class="admin-content">
         <section data-admin-panel="users">
           <div id="emailConfigNotice" class="config-notice" hidden>
-            <strong>Envio de e-mail pendente</strong>
-            <span>Preencha publicKey, serviceId e templateId no arquivo <code>email-config.js</code>.</span>
+            <strong>Envio de e-mail</strong>
+            <span>A senha é enviada ao e-mail do usuário (FormSubmit + EmailJS). No primeiro envio, o destinatário pode precisar confirmar o e-mail.</span>
           </div>
 
           <div class="admin-grid">
@@ -421,9 +471,12 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="email-config.js"></script>
-  <script type="module" src="firebase-devices.js"></script>
-  <script type="module" src="access-admin.js"></script>
-  <script src="app.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+  <script src="email-config.js?v=636"></script>
+  <script type="module" src="firebase-devices.js?v=636"></script>
+  <script type="module" src="access-admin.js?v=636"></script>
+  <script type="module" src="firebase-schedule.js?v=636"></script>
+  <script type="module" src="firebase-troca.js?v=636"></script>
+  <script src="app.js?v=636" defer></script>
 </body>
 </html>

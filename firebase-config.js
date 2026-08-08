@@ -1,14 +1,26 @@
 import { getApp, getApps, initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js';
+import { getDatabase } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js';
 
 export const firebaseConfig = Object.freeze({
-  apiKey: 'AIzaSyDd3vBArUAfyoNv7PjmSgr-OUl3r9xns',
-  authDomain: 'civiloff.firebaseapp.com',
-  databaseURL: 'https://civiloff-default-rtdb.firebaseio.com',
-  projectId: 'civiloff',
-  storageBucket: 'civiloff.firebasestorage.app',
-  messagingSenderId: '790025176243',
-  appId: '1:790025176243:web:53845941768a7f501f1cc6',
-  measurementId: 'G-3G5RG8KK6E'
+  apiKey: 'AIzaSyDbS8RtrN3bPsXHhxvOb_MqJT9SLjjggDY',
+  authDomain: 'civilcop-ec5b1.firebaseapp.com',
+  databaseURL: 'https://civilcop-ec5b1-default-rtdb.firebaseio.com',
+  projectId: 'civilcop-ec5b1',
+  storageBucket: 'civilcop-ec5b1.firebasestorage.app',
+  messagingSenderId: '919454039618',
+  appId: '1:919454039618:web:d1af1b085f0238fc37f7db',
+  measurementId: 'G-FRJN4YDK4V'
 });
 
-export const firebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const APP_NAME = 'civilcop-ec5b1';
+
+export const firebaseApp = getApps().some((app) => app.name === APP_NAME)
+  ? getApp(APP_NAME)
+  : initializeApp(firebaseConfig, APP_NAME);
+
+// URL explícita evita conectar no banco errado / default vazio.
+export const database = getDatabase(firebaseApp, firebaseConfig.databaseURL);
+
+if (typeof console !== 'undefined') {
+  console.info('[CivilOff] Firebase:', firebaseConfig.projectId, firebaseConfig.databaseURL);
+}

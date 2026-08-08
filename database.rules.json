@@ -1,19 +1,6 @@
 {
   "rules": {
-    ".read": false,
-    ".write": false,
-    "deviceIds": {
-      "civiloff": {
-        ".read": true,
-        "$deviceId": {
-          ".write": "newData.child('deviceKey').val() === $deviceId",
-          ".validate": "newData.hasChildren(['deviceKey', 'firstSeenAt', 'lastSeenAt'])"
-        }
-      }
-    },
-    "presence": {
-      ".read": false,
-      ".write": false
-    }
+    ".read": true,
+    ".write": true
   }
 }

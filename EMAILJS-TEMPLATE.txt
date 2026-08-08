@@ -10,6 +10,11 @@ From Name: CivilOff
 Reply-To: {{reply_to}}
 Subject: {{subject}}
 
+IMPORTANTE (causa mais comum de "senha não chega"):
+O campo To Email PRECISA ser {{to_email}} (ou {{email}} / {{user_email}}).
+Se estiver com um e-mail fixo (ex.: stqcopomsp@gmail.com), o cadastro "funciona",
+mas a senha NÃO é enviada para o usuário cadastrado.
+
 CORPO RECOMENDADO (mais simples):
 
 {{message}}
@@ -34,6 +39,5 @@ Turno: {{shift}}
 Use o CPF e a senha acima para entrar no sistema.
 Por segurança, não compartilhe esta senha.
 
-IMPORTANTE:
-O campo To Email precisa conter {{to_email}} (ou {{email}}). Se o destinatário
-estiver fixo no template, o código não consegue redirecioná-lo para o usuário.
+Depois de salvar o template, teste o envio no próprio painel do EmailJS
+com um to_email real e confira a caixa de entrada/spam.

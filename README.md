@@ -110,16 +110,22 @@ O código também envia `name`, `email`, `message` e `passcode`, para funcionar 
 
 ## Firebase Realtime Database
 
-Esta versão usa a mesma árvore `deviceIds/civiloff` já utilizada pelo PWA original. Se as regras originais desse contador ainda estiverem publicadas, o login inicial pode ser criado sem uma migração prévia. Mesmo assim, recomenda-se publicar o `database.rules.json` incluído nesta versão para manter a configuração conhecida e consistente.
+Esta versão usa o Realtime Database do projeto `civilcop-ec5b1`. Publique o `database.rules.json` no console do Firebase (Realtime Database → Regras).
 
 Caminhos usados:
 
 ```text
-deviceIds/civiloff/civiloff_access_registry/access/v1/users
-deviceIds/civiloff/civiloff_access_registry/access/v1/emailIndex
-deviceIds/civiloff/civiloff_access_registry/access/v1/shifts
-deviceIds/civiloff/{deviceId}
+civiloff/v1/users
+civiloff/v1/emailIndex
+civiloff/v1/shifts
+civiloff/v1/schedules/{userKey}
+civiloff/v1/trocas/requests/{requestId}
+civiloff/v1/trocas/inbox/{userKey}/{messageId}
+civiloff/devices/{deviceId}
+civiloff/meta
 ```
+
+Cada escala salva a âncora e as folgas (unitária/dupla) do **mês anterior**, **mês atual** e **mês posterior**.
 
 ## Aviso de segurança importante
 

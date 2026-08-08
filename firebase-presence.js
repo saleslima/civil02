@@ -1,4 +1,4 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js';
+import { firebaseApp as app } from './firebase-config.js';
 import { getAnalytics, isSupported as isAnalyticsSupported } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-analytics.js';
 import {
   getDatabase,
@@ -7,17 +7,6 @@ import {
   onDisconnect,
   set
 } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js';
-
-const firebaseConfig = {
-  apiKey: 'AIzaSyDd3vBArUAfyofoNv7PjmSgr-OUl3r9xns',
-  authDomain: 'civiloff.firebaseapp.com',
-  databaseURL: 'https://civiloff-default-rtdb.firebaseio.com',
-  projectId: 'civiloff',
-  storageBucket: 'civiloff.firebasestorage.app',
-  messagingSenderId: '790025176243',
-  appId: '1:790025176243:web:53845941768a7f501f1cc6',
-  measurementId: 'G-3G5RG8KK6E'
-};
 
 const USER_ID_KEY = 'civilOffFirebaseUserId:v1';
 const PRESENCE_ROOT = 'presence/civiloff/onlineUsers';
@@ -79,8 +68,6 @@ function countDirectChildren(snapshot) {
   });
   return total;
 }
-
-const app = initializeApp(firebaseConfig);
 
 isAnalyticsSupported()
   .then((supported) => {

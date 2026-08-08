@@ -358,6 +358,24 @@ function saveAnchorDate(date) {
   }));
 }
 
+async function persistScaleToFirebase(date) {
+  if (!window.CivilOffSchedule?.persistScale) return;
+  try {
+    const result = await window.CivilOffSchedule.persistScale(date);
+    if (result?.ok) {
+      const labels = result.window
+        ? `${result.window.previous}, ${result.window.current}, ${result.window.next}`
+        : 'mês anterior, atual e posterior';
+      showToast(`Escala salva no banco (${labels}).`);
+    } else if (result?.reason === 'unauthenticated') {
+      showToast('Entre no sistema para salvar a escala no banco.');
+    }
+  } catch (error) {
+    console.error(error);
+    showToast('Não foi possível salvar a escala no Firebase.');
+  }
+}
+
 function calculateEaster(year) {
   const a = year % 19;
   const b = Math.floor(year / 100);
@@ -716,7 +734,8 @@ function setAnchorFromInput(event) {
   saveAnchorDate(anchorDate);
   elements.dateDialog.close();
   renderAppState();
-  showToast('Folga unitária definida e salva.');
+  showToast('Folga unitária definida. Salvando escala…');
+  persistScaleToFirebase(anchorDate);
   setTimeout(() => elements.calendarPanel.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
 }
 
@@ -727,6 +746,11 @@ function resetScale() {
   visibleMonth = new Date(today.getFullYear(), today.getMonth(), 1, 12);
   showToast('Escala apagada. Escolha uma nova data-base.');
   renderAppState();
+  if (window.CivilOffSchedule?.clearScale) {
+    window.CivilOffSchedule.clearScale().catch((error) => {
+      console.warn('Falha ao limpar escala no Firebase:', error);
+    });
+  }
 }
 
 function showToast(message) {
@@ -786,13 +810,25 @@ function setupInstallFlow() {
 }
 
 function registerServiceWorker() {
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {
-        showToast('Modo offline indisponível neste navegador.');
-      });
-    });
+  if (!('serviceWorker' in navigator)) return;
+
+  // No localhost o SW costuma servir JS antigo e gravar no Firebase errado.
+  const host = window.location.hostname;
+  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+  if (isLocal) {
+    navigator.serviceWorker.getRegistrations()
+      .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+      .then(() => (window.caches ? caches.keys() : Promise.resolve([])))
+      .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+      .catch(() => {});
+    return;
   }
+
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      showToast('Modo offline indisponível neste navegador.');
+    });
+  });
 }
 
 elements.setAnchorButton.addEventListener('click', openDatePicker);
@@ -853,6 +889,16 @@ document.addEventListener('visibilitychange', () => {
     }
     renderAppState();
   }
+});
+
+document.addEventListener('civiloff:scaleloaded', (event) => {
+  const remoteAnchor = fromLocalISO(event.detail?.anchorDate);
+  if (!remoteAnchor) return;
+  anchorDate = startOfDay(remoteAnchor);
+  selectedDate = anchorDate;
+  visibleMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1, 12);
+  saveAnchorDate(anchorDate);
+  renderAppState();
 });
 
 renderDailyThought();

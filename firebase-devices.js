@@ -1,20 +1,16 @@
-import { firebaseApp as app } from './firebase-config.js';
+import { database as db, firebaseApp } from './firebase-config.js';
 import { getAnalytics, isSupported as isAnalyticsSupported } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-analytics.js';
 import {
-  getDatabase,
   ref,
   onValue,
-  runTransaction,
-  serverTimestamp,
-  remove
+  get,
+  set,
+  update
 } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js';
 
 
 const DEVICE_ID_KEY = 'civilOffDeviceId:v2';
-const LEGACY_USER_ID_KEY = 'civilOffFirebaseUserId:v1';
-const DEVICES_ROOT = 'deviceIds/civiloff';
-const LEGACY_PRESENCE_ROOT = 'presence/civiloff/onlineUsers';
-const ACCESS_REGISTRY_KEY = 'civiloff_access_registry';
+const DEVICES_ROOT = 'civiloff/devices';
 
 const userCountElement = document.querySelector('#userCount');
 const userCounterElement = userCountElement?.closest('.user-counter');
@@ -51,19 +47,10 @@ function loadOrCreateDeviceId() {
   }
 }
 
-function getLegacyUserId() {
-  try {
-    const legacy = normalizeFirebaseKey(localStorage.getItem(LEGACY_USER_ID_KEY));
-    return legacy.startsWith('user_') ? legacy : '';
-  } catch {
-    return '';
-  }
-}
-
 function countDirectChildren(snapshot) {
   let total = 0;
-  snapshot.forEach((child) => {
-    if (child.key !== ACCESS_REGISTRY_KEY) total += 1;
+  snapshot.forEach(() => {
+    total += 1;
   });
   return total;
 }
@@ -99,17 +86,14 @@ function renderUnavailable() {
 
 isAnalyticsSupported()
   .then((supported) => {
-    if (supported) getAnalytics(app);
+    if (supported) getAnalytics(firebaseApp);
   })
-  .catch(() => {
-    // Analytics não é necessário para o contador funcionar.
-  });
+  .catch(() => {});
 
 try {
-  const database = getDatabase(app);
   const deviceId = loadOrCreateDeviceId();
-  const devicesRef = ref(database, DEVICES_ROOT);
-  const currentDeviceRef = ref(database, `${DEVICES_ROOT}/${deviceId}`);
+  const devicesRef = ref(db, DEVICES_ROOT);
+  const currentDeviceRef = ref(db, `${DEVICES_ROOT}/${deviceId}`);
 
   onValue(devicesRef, (snapshot) => {
     renderCount(countDirectChildren(snapshot));
@@ -117,32 +101,26 @@ try {
     renderUnavailable();
   });
 
-  runTransaction(currentDeviceRef, (currentData) => {
-    if (currentData && typeof currentData === 'object') {
-      return {
-        ...currentData,
+  get(currentDeviceRef)
+    .then((snapshot) => {
+      const now = Date.now();
+      if (snapshot.exists() && typeof snapshot.val() === 'object') {
+        return update(currentDeviceRef, {
+          deviceKey: deviceId,
+          lastSeenAt: now,
+          userAgent: navigator.userAgent || 'unknown'
+        });
+      }
+      return set(currentDeviceRef, {
         deviceKey: deviceId,
-        lastSeenAt: serverTimestamp(),
+        firstSeenAt: now,
+        lastSeenAt: now,
         userAgent: navigator.userAgent || 'unknown'
-      };
-    }
-
-    return {
-      deviceKey: deviceId,
-      firstSeenAt: serverTimestamp(),
-      lastSeenAt: serverTimestamp(),
-      userAgent: navigator.userAgent || 'unknown'
-    };
-  }).catch(() => {
-    renderUnavailable();
-  });
-
-  // Remove apenas o registro antigo deste mesmo navegador, caso ele tenha sido criado pela versão online.
-  // Não apaga o novo contador permanente de dispositivos.
-  const legacyUserId = getLegacyUserId();
-  if (legacyUserId) {
-    remove(ref(database, `${LEGACY_PRESENCE_ROOT}/${legacyUserId}`)).catch(() => {});
-  }
+      });
+    })
+    .catch(() => {
+      renderUnavailable();
+    });
 } catch {
   renderUnavailable();
 }

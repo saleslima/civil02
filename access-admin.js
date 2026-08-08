@@ -1,22 +1,21 @@
 import {
-  getDatabase,
   get,
   onValue,
   ref,
-  runTransaction,
   serverTimestamp,
+  set,
   update
 } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js';
-import { firebaseApp } from './firebase-config.js';
+import { database, firebaseConfig } from './firebase-config.js';
 
 'use strict';
 
-const ACCESS_REGISTRY_KEY = 'civiloff_access_registry';
-const ACCESS_REGISTRY_PATH = `deviceIds/civiloff/${ACCESS_REGISTRY_KEY}`;
-const DATABASE_ROOT = `${ACCESS_REGISTRY_PATH}/access/v1`;
+// Caminhos no root do RTDB (fáceis de ver no console do Firebase)
+const DATABASE_ROOT = 'civiloff/v1';
 const USERS_PATH = `${DATABASE_ROOT}/users`;
 const EMAIL_INDEX_PATH = `${DATABASE_ROOT}/emailIndex`;
 const SHIFTS_PATH = `${DATABASE_ROOT}/shifts`;
+const META_PATH = 'civiloff/meta';
 const SESSION_KEY = 'civilOffAccessSession:v1';
 const PBKDF2_ITERATIONS = 120000;
 const INITIAL_ADMIN = Object.freeze({
@@ -40,7 +39,6 @@ const DEFAULT_SHIFTS = Object.freeze([
 ]);
 
 const encoder = new TextEncoder();
-const database = getDatabase(firebaseApp);
 
 const elements = {
   authScreen: document.querySelector('#authScreen'),
@@ -155,7 +153,7 @@ function createSalt() {
   return bytesToBase64(bytes);
 }
 
-async function derivePasswordHash(password, saltBase64) {
+async function derivePasswordHash(password, saltBase64, iterations = PBKDF2_ITERATIONS) {
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
     encoder.encode(String(password)),
@@ -167,37 +165,99 @@ async function derivePasswordHash(password, saltBase64) {
     name: 'PBKDF2',
     hash: 'SHA-256',
     salt: base64ToBytes(saltBase64),
-    iterations: PBKDF2_ITERATIONS
+    iterations: Number(iterations) || PBKDF2_ITERATIONS
   }, keyMaterial, 256);
   return bytesToHex(new Uint8Array(bits));
 }
 
 async function createPasswordCredential(password) {
+  const normalized = normalizePassword(password);
   const salt = createSalt();
-  return {
+  const credential = {
     passwordSalt: salt,
-    passwordHash: await derivePasswordHash(password, salt),
+    passwordHash: await derivePasswordHash(normalized, salt, PBKDF2_ITERATIONS),
     passwordIterations: PBKDF2_ITERATIONS
   };
+  // Garante que a senha gerada realmente valida antes de gravar/enviar.
+  if (!(await verifyPassword(normalized, credential))) {
+    throw new Error('Falha interna ao gerar credencial de senha.');
+  }
+  return credential;
 }
 
 async function verifyPassword(password, user) {
   if (!user?.passwordSalt || !user?.passwordHash) return false;
-  const calculated = await derivePasswordHash(password, user.passwordSalt);
-  return calculated === user.passwordHash;
+  const normalized = normalizePassword(password);
+  if (!/^\d{6}$/.test(normalized)) return false;
+  const calculated = await derivePasswordHash(
+    normalized,
+    user.passwordSalt,
+    user.passwordIterations || PBKDF2_ITERATIONS
+  );
+  return calculated === String(user.passwordHash || '').toLowerCase();
+}
+
+function normalizePassword(value) {
+  return String(value || '').replace(/\D/g, '').slice(0, 6);
 }
 
 function generateSixDigitPassword() {
-  const digits = [];
-  while (digits.length < 6) {
-    const values = new Uint8Array(12);
-    crypto.getRandomValues(values);
-    for (const value of values) {
-      if (value < 250) digits.push(String(value % 10));
-      if (digits.length === 6) break;
-    }
+  // Evita zero à esquerda (ex.: 012345), que costuma ser perdido no e-mail/cópia.
+  const values = new Uint32Array(1);
+  crypto.getRandomValues(values);
+  return String(100000 + (values[0] % 900000));
+}
+
+/**
+ * Gera UMA senha, grava o hash no Firebase e só devolve se a senha
+ * conferir com o registro salvo. Essa mesma string vai para e-mail e tela.
+ * mode: 'create' | 'replace'
+ */
+async function issueAccessPassword(userKey, { mode, userRecord, previousCredential } = {}) {
+  const password = generateSixDigitPassword();
+  const credential = await createPasswordCredential(password);
+
+  if (mode === 'create') {
+    const record = {
+      ...userRecord,
+      passwordSalt: credential.passwordSalt,
+      passwordHash: credential.passwordHash,
+      passwordIterations: credential.passwordIterations,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+    Object.keys(record).forEach((key) => {
+      if (record[key] === undefined) delete record[key];
+    });
+    await set(ref(database, `${USERS_PATH}/${userKey}`), record);
+  } else {
+    await update(ref(database, `${USERS_PATH}/${userKey}`), {
+      passwordSalt: credential.passwordSalt,
+      passwordHash: credential.passwordHash,
+      passwordIterations: credential.passwordIterations,
+      updatedAt: serverTimestamp(),
+      passwordChangedAt: serverTimestamp()
+    });
   }
-  return digits.join('');
+
+  const savedUser = (await get(ref(database, `${USERS_PATH}/${userKey}`))).val();
+  if (!savedUser || !(await verifyPassword(password, savedUser))) {
+    if (mode === 'replace' && previousCredential) {
+      try {
+        await update(ref(database, `${USERS_PATH}/${userKey}`), {
+          ...previousCredential,
+          updatedAt: serverTimestamp()
+        });
+      } catch (rollbackError) {
+        console.error('Falha ao restaurar senha após inconsistência:', rollbackError);
+      }
+    }
+    const error = new Error('A senha gravada no Firebase não confere com a senha gerada.');
+    error.code = 'PASSWORD_MISMATCH';
+    throw error;
+  }
+
+  return { password, savedUser };
 }
 
 function setStatus(element, message = '', type = '') {
@@ -224,50 +284,46 @@ function isEmailConfigured() {
   return Boolean(config.publicKey && config.serviceId && config.templateId && config.endpoint);
 }
 
-async function sendPasswordEmail({ user, password, purpose }) {
-  const config = getEmailConfig();
-  if (!isEmailConfigured()) {
-    const error = new Error('O envio de e-mail ainda não foi configurado em email-config.js.');
-    error.code = 'EMAIL_NOT_CONFIGURED';
-    throw error;
-  }
-
+function buildPasswordEmailContent({ user, password, purpose }) {
   const shift = shiftsCache[user.shiftId];
   const cpf = user.cpfMasked || formatCpf(user.cpf);
   const profile = user.profile === 'admin' ? 'Admin' : 'Comum';
   const shiftText = shift ? `${shift.name} — ${shift.schedule}` : 'Não informado';
-  const senderEmail = config.senderEmail || 'stqcopomsp@gmail.com';
+  const config = getEmailConfig();
+  const senderEmail = config.fromAddress || config.senderEmail || 'stqcopomsp@gmail.com';
+  const fromName = config.fromName || 'CivilOff';
   const subject = `${purpose} — CivilOff`;
   const message = [
     `Olá, ${user.name}.`,
     '',
     `Seu acesso ao CivilOff foi ${purpose === 'Cadastro de usuário' ? 'criado' : 'atualizado'}.`,
     `CPF: ${cpf}`,
-    `Senha: ${password}`,
+    `SENHA DE ACESSO: ${password}`,
     `Perfil: ${profile}`,
     `Turno: ${shiftText}`,
     '',
     'Use o CPF e a senha acima para entrar no sistema.',
-    'Por segurança, não compartilhe esta senha.'
+    'Por segurança, não compartilhe esta senha.',
+    '',
+    `— ${fromName}`
   ].join('\n');
 
-  // Enviamos tanto os nomes específicos do CivilOff quanto os nomes mais
-  // comuns dos templates prontos do EmailJS (name/email/message/passcode).
-  // Assim, o template funciona mesmo se tiver sido criado a partir de um
-  // modelo padrão, desde que o campo "To Email" use {{to_email}} ou {{email}}.
   const templateParams = {
     to_email: user.email,
     email: user.email,
     recipient_email: user.email,
     user_email: user.email,
+    to: user.email,
 
     to_name: user.name,
     name: user.name,
     user_name: user.name,
+    from_name: fromName,
 
-    password,
-    passcode: password,
-    code: password,
+    password: String(password),
+    passcode: String(password),
+    code: String(password),
+    senha: String(password),
 
     cpf,
     user_cpf: cpf,
@@ -285,27 +341,238 @@ async function sendPasswordEmail({ user, password, purpose }) {
     message
   };
 
+  return { subject, message, senderEmail, fromName, cpf, templateParams };
+}
+
+async function sendPasswordEmailViaSdk(config, templateParams) {
+  const emailjs = window.emailjs;
+  if (!emailjs || typeof emailjs.send !== 'function') return null;
+
+  if (typeof emailjs.init === 'function') {
+    emailjs.init({
+      publicKey: config.publicKey,
+      ...(config.privateKey ? { privateKey: config.privateKey } : {})
+    });
+  }
+
+  const options = { publicKey: config.publicKey };
+  if (config.privateKey) options.privateKey = config.privateKey;
+  if (config.accessToken) options.privateKey = config.accessToken;
+
+  try {
+    const result = await emailjs.send(
+      config.serviceId,
+      config.templateId,
+      templateParams,
+      options
+    );
+    return { ok: true, detail: result?.text || 'OK', via: 'sdk' };
+  } catch (error) {
+    const normalized = new Error(
+      `Falha no envio do e-mail${error?.text ? `: ${error.text}` : error?.message ? `: ${error.message}` : '.'}`
+    );
+    normalized.code = 'EMAIL_SEND_FAILED';
+    normalized.detail = error?.text || error?.message || '';
+    normalized.status = error?.status;
+    throw normalized;
+  }
+}
+
+async function sendPasswordEmailViaFetch(config, templateParams) {
+  const payload = {
+    service_id: config.serviceId,
+    template_id: config.templateId,
+    user_id: config.publicKey,
+    template_params: templateParams
+  };
+  if (config.privateKey || config.accessToken) {
+    payload.accessToken = config.privateKey || config.accessToken;
+  }
+
   const response = await fetch(config.endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      service_id: config.serviceId,
-      template_id: config.templateId,
-      user_id: config.publicKey,
-      template_params: templateParams
-    })
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    body: JSON.stringify(payload)
   });
 
   const detail = await response.text().catch(() => '');
   if (!response.ok) {
     const error = new Error(`Falha no envio do e-mail${detail ? `: ${detail}` : '.'}`);
     error.code = 'EMAIL_SEND_FAILED';
+    error.detail = detail;
     throw error;
   }
 
-  // A API do EmailJS responde 200/OK quando aceita o envio. Isso confirma
-  // o processamento da solicitação, não a entrega final na caixa postal.
-  return { ok: true, detail: detail || 'OK' };
+  return { ok: true, detail: detail || 'OK', via: 'fetch' };
+}
+
+async function sendPasswordEmailViaFormSubmit({ to, subject, message, replyTo }) {
+  const response = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(to)}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    body: JSON.stringify({
+      name: 'CivilOff',
+      email: replyTo || 'noreply@civiloff.app',
+      _replyto: replyTo || '',
+      _subject: subject,
+      message,
+      _template: 'table',
+      _captcha: 'false'
+    })
+  });
+
+  const raw = await response.text().catch(() => '');
+  let data = {};
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    data = { message: raw };
+  }
+
+  const failed = !response.ok
+    || data.success === false
+    || data.success === 'false';
+  if (failed) {
+    const error = new Error(`Falha no FormSubmit${data.message ? `: ${data.message}` : raw ? `: ${raw}` : '.'}`);
+    error.code = 'EMAIL_SEND_FAILED';
+    error.detail = data.message || raw;
+    throw error;
+  }
+
+  return { ok: true, detail: data.message || 'OK', via: 'formsubmit' };
+}
+
+async function sendPasswordEmail({ user, password, purpose }) {
+  const config = getEmailConfig();
+  const recipient = normalizeEmail(user?.email);
+  if (!isValidEmail(recipient)) {
+    const error = new Error('E-mail do usuário inválido para envio da senha.');
+    error.code = 'EMAIL_INVALID';
+    throw error;
+  }
+
+  const accessPassword = normalizePassword(password);
+  if (!/^\d{6}$/.test(accessPassword)) {
+    const error = new Error('Senha inválida para envio.');
+    error.code = 'EMAIL_INVALID';
+    throw error;
+  }
+
+  // Confere de novo contra o que está no banco antes de enviar o e-mail.
+  const userKey = await sha256(normalizeCpf(user.cpf));
+  const savedSnap = await get(ref(database, `${USERS_PATH}/${userKey}`));
+  const savedUser = savedSnap.val();
+  if (!savedUser || !(await verifyPassword(accessPassword, savedUser))) {
+    const error = new Error('A senha não confere com o hash gravado no Firebase. Nada foi enviado por e-mail.');
+    error.code = 'PASSWORD_MISMATCH';
+    throw error;
+  }
+
+  const { subject, message, senderEmail, fromName } = buildPasswordEmailContent({
+    user: { ...savedUser, email: recipient },
+    password: accessPassword,
+    purpose
+  });
+
+  // A senha do e-mail é sempre accessPassword (já validada no banco).
+  const emailPayload = {
+    to_email: recipient,
+    email: recipient,
+    user_email: recipient,
+    to_name: savedUser.name || user.name || '',
+    name: savedUser.name || user.name || '',
+    from_name: fromName,
+    subject,
+    title: subject,
+    message,
+    reply_to: senderEmail,
+    from_email: senderEmail,
+    app_name: 'CivilOff',
+    purpose,
+    password: accessPassword,
+    passcode: accessPassword,
+    senha: accessPassword,
+    code: accessPassword
+  };
+
+  const successes = [];
+  const failures = [];
+
+  // Um único canal por vez evita dois e-mails com conteúdos diferentes.
+  try {
+    successes.push(await sendPasswordEmailViaFormSubmit({
+      to: recipient,
+      subject,
+      message,
+      replyTo: senderEmail
+    }));
+  } catch (error) {
+    console.warn('FormSubmit falhou:', error);
+    failures.push(error);
+  }
+
+  if (!successes.length && isEmailConfigured()) {
+    try {
+      const sdkResult = await sendPasswordEmailViaSdk(config, emailPayload);
+      if (sdkResult?.ok) {
+        successes.push(sdkResult);
+      } else {
+        successes.push(await sendPasswordEmailViaFetch(config, emailPayload));
+      }
+    } catch (sdkError) {
+      console.warn('EmailJS SDK falhou, tentando API REST…', sdkError);
+      try {
+        successes.push(await sendPasswordEmailViaFetch(config, emailPayload));
+      } catch (fetchError) {
+        console.warn('EmailJS REST falhou:', fetchError);
+        failures.push(fetchError);
+      }
+    }
+  }
+
+  if (!successes.length) {
+    const error = failures[0] || new Error('Não foi possível enviar a senha por e-mail.');
+    error.code = error.code || 'EMAIL_SEND_FAILED';
+    throw error;
+  }
+
+  return { ok: true, via: successes.map((item) => item.via).join('+'), detail: successes[0].detail, password: accessPassword };
+}
+
+function describeEmailError(error) {
+  if (!error) return 'Não foi possível enviar a senha por e-mail.';
+  if (error.code === 'EMAIL_NOT_CONFIGURED') {
+    return 'Configure o EmailJS em email-config.js.';
+  }
+  if (error.code === 'EMAIL_INVALID') {
+    return 'Informe um e-mail válido para receber a senha.';
+  }
+  if (error.code === 'PASSWORD_MISMATCH') {
+    return 'Inconsistência entre senha e banco. Gere uma nova senha pelo admin.';
+  }
+  const detail = String(error.detail || error.text || error.message || '').toLowerCase();
+  if (detail.includes('recipient') || detail.includes('address is empty')) {
+    return 'Falha no EmailJS: no template, o campo "To Email" deve ser {{to_email}} (ou {{email}}).';
+  }
+  if (detail.includes('rate') || detail.includes('too many')) {
+    return 'Limite de envio atingido. Aguarde alguns segundos e tente novamente.';
+  }
+  if (detail.includes('template')) {
+    return 'Template do EmailJS inválido ou não encontrado. Verifique templateId.';
+  }
+  if (detail.includes('service')) {
+    return 'Serviço do EmailJS inválido. Verifique serviceId e a conexão do Gmail.';
+  }
+  if (detail.includes('confirm') || detail.includes('activate') || detail.includes('activation')) {
+    return 'O destinatário precisa confirmar o primeiro e-mail (FormSubmit). Depois use "Nova senha".';
+  }
+  return 'Não foi possível enviar a senha por e-mail. Verifique a conexão e tente novamente.';
 }
 
 function profileLabel(profile) {
@@ -340,6 +607,9 @@ function showLogin() {
     unsubscribeUsers = null;
     usersLoaded = false;
   }
+  document.dispatchEvent(new CustomEvent('civiloff:authchange', {
+    detail: { userKey: '', user: null }
+  }));
 }
 
 function showApp(userKey, user) {
@@ -369,46 +639,66 @@ async function restoreSession() {
   }
 }
 
-async function ensureAccessRegistry() {
-  await runTransaction(ref(database, ACCESS_REGISTRY_PATH), (current) => {
-    const base = current && typeof current === 'object' ? current : {};
-    return {
-      ...base,
-      deviceKey: ACCESS_REGISTRY_KEY,
-      firstSeenAt: base.firstSeenAt || serverTimestamp(),
-      lastSeenAt: serverTimestamp(),
-      recordType: 'access_registry',
-      access: base.access && typeof base.access === 'object' ? base.access : {}
-    };
-  }, { applyLocally: false });
+async function ensureDatabaseReady() {
+  const bootRef = ref(database, `${META_PATH}/lastBoot`);
+  const marker = `boot_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  await set(bootRef, {
+    marker,
+    projectId: firebaseConfig.projectId,
+    databaseURL: firebaseConfig.databaseURL,
+    at: serverTimestamp()
+  });
+
+  const verify = await get(bootRef);
+  const saved = verify.val();
+  if (!verify.exists() || saved?.marker !== marker) {
+    const error = new Error(
+      `Firebase não gravou dados em ${firebaseConfig.projectId}. Publique as regras do Realtime Database e confira a databaseURL.`
+    );
+    error.code = 'WRITE_NOT_CONFIRMED';
+    throw error;
+  }
 }
 
 async function seedInitialData() {
-  await ensureAccessRegistry();
+  await ensureDatabaseReady();
 
   const adminKey = await sha256(INITIAL_ADMIN.cpf);
   const adminEmailKey = await sha256(INITIAL_ADMIN.email);
-  const credential = await createPasswordCredential(INITIAL_ADMIN.password);
-  const adminRecord = {
-    name: INITIAL_ADMIN.name,
-    cpf: INITIAL_ADMIN.cpf,
-    cpfMasked: formatCpf(INITIAL_ADMIN.cpf),
-    email: INITIAL_ADMIN.email,
-    emailNormalized: INITIAL_ADMIN.email,
-    profile: INITIAL_ADMIN.profile,
-    shiftId: INITIAL_ADMIN.shiftId,
-    active: true,
-    ...credential,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  };
+  const adminRef = ref(database, `${USERS_PATH}/${adminKey}`);
+  const adminSnap = await get(adminRef);
 
-  await runTransaction(ref(database, `${USERS_PATH}/${adminKey}`), (existing) => existing || adminRecord, {
-    applyLocally: false
-  });
-  await runTransaction(ref(database, `${EMAIL_INDEX_PATH}/${adminEmailKey}`), (existing) => existing || adminKey, {
-    applyLocally: false
-  });
+  if (!adminSnap.exists()) {
+    const credential = await createPasswordCredential(INITIAL_ADMIN.password);
+    const adminRecord = {
+      name: INITIAL_ADMIN.name,
+      cpf: INITIAL_ADMIN.cpf,
+      cpfMasked: formatCpf(INITIAL_ADMIN.cpf),
+      email: INITIAL_ADMIN.email,
+      emailNormalized: INITIAL_ADMIN.email,
+      profile: INITIAL_ADMIN.profile,
+      shiftId: INITIAL_ADMIN.shiftId || null,
+      active: true,
+      ...credential,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+    await set(adminRef, adminRecord);
+
+    const confirmAdmin = await get(adminRef);
+    if (!confirmAdmin.exists()) {
+      const error = new Error('Falha ao gravar o administrador inicial no Firebase.');
+      error.code = 'WRITE_NOT_CONFIRMED';
+      throw error;
+    }
+  }
+
+  const emailIndexRef = ref(database, `${EMAIL_INDEX_PATH}/${adminEmailKey}`);
+  const emailIndexSnap = await get(emailIndexRef);
+  if (!emailIndexSnap.exists()) {
+    await set(emailIndexRef, adminKey);
+  }
 
   const snapshot = await get(ref(database, SHIFTS_PATH));
   const existingShifts = snapshot.val() || {};
@@ -424,7 +714,14 @@ async function seedInitialData() {
       };
     }
   });
-  if (Object.keys(changes).length) await update(ref(database), changes);
+  if (Object.keys(changes).length) {
+    await update(ref(database), changes);
+  }
+
+  await update(ref(database), {
+    [`${META_PATH}/seededAt`]: serverTimestamp(),
+    [`${META_PATH}/projectId`]: firebaseConfig.projectId
+  });
 }
 
 function bindCpfMask(input) {
@@ -446,7 +743,7 @@ async function handleLogin(event) {
   event.preventDefault();
   setStatus(elements.loginStatus);
   const cpf = normalizeCpf(elements.loginCpf.value);
-  const password = String(elements.loginPassword.value || '');
+  const password = normalizePassword(elements.loginPassword.value);
 
   if (!isValidCpf(cpf)) {
     setStatus(elements.loginStatus, 'Informe um CPF válido.', 'error');
@@ -458,6 +755,9 @@ async function handleLogin(event) {
     elements.loginPassword.focus();
     return;
   }
+
+  // Mantém só dígitos no campo (evita espaço/quebra ao colar do e-mail).
+  elements.loginPassword.value = password;
 
   setBusy(elements.loginForm, true);
   setStatus(elements.loginStatus, 'Validando acesso…', 'loading');
@@ -485,32 +785,43 @@ function openForgotPassword() {
   window.setTimeout(() => elements.forgotEmail.focus(), 50);
 }
 
-async function replaceUserPassword(userKey, user, purpose) {
-  const password = generateSixDigitPassword();
-  const credential = await createPasswordCredential(password);
-  const previous = {
+async function replaceUserPassword(userKey, user, purpose, options = {}) {
+  const keepOnEmailFailure = options.keepOnEmailFailure !== false;
+  const previousCredential = {
     passwordHash: user.passwordHash,
     passwordSalt: user.passwordSalt,
     passwordIterations: user.passwordIterations || PBKDF2_ITERATIONS
   };
 
-  await update(ref(database, `${USERS_PATH}/${userKey}`), {
-    ...credential,
-    updatedAt: serverTimestamp(),
-    passwordChangedAt: serverTimestamp()
+  const { password, savedUser } = await issueAccessPassword(userKey, {
+    mode: 'replace',
+    previousCredential
   });
 
   try {
-    await sendPasswordEmail({ user, password, purpose });
+    const sent = await sendPasswordEmail({
+      user: { ...user, ...savedUser },
+      password,
+      purpose
+    });
+    // Sempre devolve a senha que foi validada no banco e usada no e-mail.
+    return { password: sent.password || password, emailed: true };
   } catch (error) {
-    try {
-      await update(ref(database, `${USERS_PATH}/${userKey}`), {
-        ...previous,
-        updatedAt: serverTimestamp()
-      });
-    } catch (rollbackError) {
-      console.error('Falha ao restaurar senha anterior:', rollbackError);
+    error.password = password;
+    error.emailed = false;
+
+    if (!keepOnEmailFailure) {
+      try {
+        await update(ref(database, `${USERS_PATH}/${userKey}`), {
+          ...previousCredential,
+          updatedAt: serverTimestamp()
+        });
+        delete error.password;
+      } catch (rollbackError) {
+        console.error('Falha ao restaurar senha anterior:', rollbackError);
+      }
     }
+
     throw error;
   }
 }
@@ -543,15 +854,14 @@ async function handleForgotPassword(event) {
     }
 
     setStatus(elements.forgotStatus, 'Gerando e enviando nova senha…', 'loading');
-    await replaceUserPassword(userKey, user, 'Redefinição de senha');
+    await replaceUserPassword(userKey, user, 'Redefinição de senha', {
+      keepOnEmailFailure: false
+    });
     setStatus(elements.forgotStatus, 'Nova senha enviada ao e-mail cadastrado.', 'success');
     elements.forgotEmail.value = '';
   } catch (error) {
     console.error(error);
-    const message = error.code === 'EMAIL_NOT_CONFIGURED'
-      ? 'Envio de e-mail não configurado. Contate o administrador.'
-      : 'Não foi possível enviar a nova senha. Tente novamente.';
-    setStatus(elements.forgotStatus, message, 'error');
+    setStatus(elements.forgotStatus, describeEmailError(error), 'error');
   } finally {
     setBusy(elements.forgotPasswordForm, false);
   }
@@ -692,7 +1002,10 @@ function openAdmin() {
   selectAdminTab('users');
   setStatus(elements.userFormStatus);
   setStatus(elements.shiftFormStatus);
-  elements.emailConfigNotice.hidden = isEmailConfigured();
+  const hint = document.querySelector('#firebaseProjectHint');
+  if (hint) {
+    hint.textContent = `Firebase: ${firebaseConfig.projectId}`;
+  }
   elements.adminDialog.showModal();
 }
 
@@ -723,13 +1036,9 @@ async function handleCreateUser(event) {
     setStatus(elements.userFormStatus, 'Selecione um turno da lista.', 'error');
     return;
   }
-  if (!isEmailConfigured()) {
-    setStatus(elements.userFormStatus, 'Configure o EmailJS em email-config.js antes de cadastrar usuários.', 'error');
-    return;
-  }
 
   setBusy(elements.userForm, true);
-  setStatus(elements.userFormStatus, 'Validando e gerando senha…', 'loading');
+  setStatus(elements.userFormStatus, 'Validando cadastro…', 'loading');
   let userKey = '';
   let emailKey = '';
   try {
@@ -738,60 +1047,155 @@ async function handleCreateUser(event) {
       get(ref(database, `${USERS_PATH}/${userKey}`)),
       get(ref(database, `${EMAIL_INDEX_PATH}/${emailKey}`))
     ]);
-    if (userSnapshot.exists()) {
+
+    const cpfJaCadastrado = userSnapshot.exists()
+      || Object.values(usersCache).some((item) => normalizeCpf(item.cpf) === cpf);
+    const emailJaCadastrado = emailSnapshot.exists()
+      || Object.values(usersCache).some((item) => normalizeEmail(item.email) === email);
+
+    if (cpfJaCadastrado && emailJaCadastrado) {
+      setStatus(elements.userFormStatus, 'CPF e e-mail já cadastrados.', 'error');
+      return;
+    }
+    if (cpfJaCadastrado) {
       setStatus(elements.userFormStatus, 'Este CPF já está cadastrado.', 'error');
       return;
     }
-    if (emailSnapshot.exists()) {
-      setStatus(elements.userFormStatus, 'Este e-mail já está vinculado a um usuário.', 'error');
+    if (emailJaCadastrado) {
+      setStatus(elements.userFormStatus, 'Este e-mail já está cadastrado.', 'error');
       return;
     }
 
-    const password = generateSixDigitPassword();
-    const credential = await createPasswordCredential(password);
-    const user = {
-      name,
-      cpf,
-      cpfMasked: formatCpf(cpf),
-      email,
-      emailNormalized: email,
-      shiftId,
-      profile,
-      active: true,
-      ...credential,
-      createdBy: currentUserKey,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    };
+    setStatus(elements.userFormStatus, 'Gerando senha…', 'loading');
 
-    await update(ref(database), {
-      [`${USERS_PATH}/${userKey}`]: user,
-      [`${EMAIL_INDEX_PATH}/${emailKey}`]: userKey
+    const { password, savedUser } = await issueAccessPassword(userKey, {
+      mode: 'create',
+      userRecord: {
+        name,
+        cpf,
+        cpfMasked: formatCpf(cpf),
+        email,
+        emailNormalized: email,
+        shiftId,
+        profile,
+        active: true,
+        createdBy: currentUserKey
+      }
     });
 
+    await set(ref(database, `${EMAIL_INDEX_PATH}/${emailKey}`), userKey);
+
+    setStatus(elements.userFormStatus, 'Enviando senha por e-mail…', 'loading');
+    let emailed = false;
+    let issuedPassword = password;
     try {
-      await sendPasswordEmail({ user, password, purpose: 'Cadastro de usuário' });
-    } catch (error) {
-      await update(ref(database), {
-        [`${USERS_PATH}/${userKey}`]: null,
-        [`${EMAIL_INDEX_PATH}/${emailKey}`]: null
+      const sent = await sendPasswordEmail({
+        user: savedUser,
+        password,
+        purpose: 'Cadastro de usuário'
       });
-      throw error;
+      issuedPassword = sent.password || password;
+      emailed = true;
+    } catch (emailError) {
+      console.error(emailError);
+      elements.userForm.reset();
+      renderShiftSelect();
+      elements.userProfile.value = 'common';
+      showIssuedPassword({
+        target: elements.userFormStatus,
+        email,
+        password: issuedPassword,
+        emailed: false,
+        cpf: formatCpf(cpf),
+        prefix: `Usuário cadastrado. Use esta senha (o e-mail falhou): ${describeEmailError(emailError)}`
+      });
+      return;
     }
 
     elements.userForm.reset();
     renderShiftSelect();
     elements.userProfile.value = 'common';
-    setStatus(elements.userFormStatus, 'Usuário cadastrado e senha enviada por e-mail.', 'success');
+    showIssuedPassword({
+      target: elements.userFormStatus,
+      email,
+      password: issuedPassword,
+      emailed,
+      cpf: formatCpf(cpf),
+      prefix: 'Usuário cadastrado e senha enviada por e-mail.'
+    });
   } catch (error) {
     console.error(error);
-    const message = error.code === 'EMAIL_NOT_CONFIGURED'
-      ? 'Configure o envio de e-mail antes de cadastrar.'
-      : 'Não foi possível cadastrar ou enviar a senha.';
-    setStatus(elements.userFormStatus, message, 'error');
+    setStatus(elements.userFormStatus, describeEmailError(error), 'error');
   } finally {
     setBusy(elements.userForm, false);
   }
+}
+
+function showIssuedPassword({ target, email, password, emailed, prefix, cpf = '' }) {
+  if (!target) return;
+  const accessPassword = normalizePassword(password);
+  target.hidden = false;
+  target.dataset.type = emailed ? 'success' : 'error';
+  target.replaceChildren();
+
+  const title = document.createElement('div');
+  title.className = 'password-issue-title';
+  title.textContent = prefix;
+  target.appendChild(title);
+
+  const meta = document.createElement('div');
+  meta.className = 'password-issue-meta';
+  meta.textContent = `Destinatário: ${email}`;
+  target.appendChild(meta);
+
+  const secret = document.createElement('div');
+  secret.className = 'password-issue-secret';
+  secret.textContent = `Senha: ${accessPassword}`;
+  target.appendChild(secret);
+
+  const hint = document.createElement('div');
+  hint.className = 'password-issue-hint';
+  hint.textContent = emailed
+    ? 'A senha do e-mail é a mesma desta tela e a que está no banco (hash).'
+    : 'Copie a senha abaixo e informe ao usuário. Depois use "Nova senha" para reenviar o e-mail.';
+  target.appendChild(hint);
+
+  const actions = document.createElement('div');
+  actions.className = 'password-actions';
+
+  const copyButton = document.createElement('button');
+  copyButton.type = 'button';
+  copyButton.className = 'password-action-btn';
+  copyButton.textContent = 'Copiar senha';
+  copyButton.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(accessPassword);
+      copyButton.textContent = 'Senha copiada';
+      window.setTimeout(() => {
+        copyButton.textContent = 'Copiar senha';
+      }, 1800);
+    } catch {
+      copyButton.textContent = 'Falha ao copiar';
+    }
+  });
+  actions.appendChild(copyButton);
+
+  const shareText = [
+    'Acesso CivilOff',
+    cpf ? `CPF: ${cpf}` : '',
+    `E-mail: ${email}`,
+    `Senha: ${accessPassword}`
+  ].filter(Boolean).join('\n');
+
+  const whatsapp = document.createElement('a');
+  whatsapp.className = 'password-action-btn password-action-link';
+  whatsapp.href = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+  whatsapp.target = '_blank';
+  whatsapp.rel = 'noopener noreferrer';
+  whatsapp.textContent = 'Enviar no WhatsApp';
+  actions.appendChild(whatsapp);
+
+  target.appendChild(actions);
 }
 
 async function resendUserPassword(user) {
@@ -799,11 +1203,29 @@ async function resendUserPassword(user) {
   if (!window.confirm(`Gerar e enviar uma nova senha para ${user.name}?`)) return;
   setStatus(elements.userFormStatus, `Enviando nova senha para ${user.name}…`, 'loading');
   try {
-    await replaceUserPassword(user.key, user, 'Nova senha gerada pelo administrador');
-    setStatus(elements.userFormStatus, `Nova senha enviada para ${user.email}.`, 'success');
+    const result = await replaceUserPassword(user.key, user, 'Nova senha gerada pelo administrador');
+    showIssuedPassword({
+      target: elements.userFormStatus,
+      email: user.email,
+      password: result.password,
+      emailed: true,
+      cpf: user.cpfMasked || formatCpf(user.cpf),
+      prefix: `Nova senha enviada para ${user.email}.`
+    });
   } catch (error) {
     console.error(error);
-    setStatus(elements.userFormStatus, 'Não foi possível enviar a nova senha.', 'error');
+    if (error.password) {
+      showIssuedPassword({
+        target: elements.userFormStatus,
+        email: user.email,
+        password: error.password,
+        emailed: false,
+        cpf: user.cpfMasked || formatCpf(user.cpf),
+        prefix: `Senha atualizada, mas o e-mail falhou. ${describeEmailError(error)}`
+      });
+      return;
+    }
+    setStatus(elements.userFormStatus, describeEmailError(error), 'error');
   }
 }
 
@@ -923,8 +1345,12 @@ function bindEvents() {
 async function initialize() {
   bindEvents();
   if (!window.crypto?.subtle || !window.crypto?.getRandomValues) {
-    elements.authLoading.textContent = 'Este navegador não oferece os recursos de segurança necessários.';
+    elements.authLoading.textContent = 'Este navegador não oferece os recursos de segurança necessários. Use HTTPS (GitHub Pages) ou localhost.';
     return;
+  }
+
+  if (elements.authLoading) {
+    elements.authLoading.textContent = `Conectando ao Firebase (${firebaseConfig.projectId})…`;
   }
 
   try {
@@ -939,11 +1365,17 @@ async function initialize() {
     const restored = await restoreSession();
     if (!restored) showLogin();
   } catch (error) {
-    console.error(error);
+    console.error('CivilOff Firebase error:', error);
     const permissionDenied = error?.code === 'PERMISSION_DENIED' || error?.code === 'permission-denied';
-    const detail = permissionDenied
-      ? 'O Firebase recusou a gravação. Publique o database.rules.json incluído nesta versão ou confirme se as regras antigas de deviceIds/civiloff continuam ativas.'
-      : 'Verifique a internet e a configuração do Firebase. Depois recarregue a página.';
+    const writeFailed = error?.code === 'WRITE_NOT_CONFIRMED';
+    let detail = 'Verifique a internet e a configuração do Firebase. Depois recarregue a página.';
+    if (permissionDenied) {
+      detail = 'Permissão negada no Realtime Database. No Firebase (civilcop-ec5b1) → Realtime Database → Regras, cole as regras de database.rules.json e clique em Publicar (não basta salvar o rascunho).';
+    } else if (writeFailed) {
+      detail = error.message;
+    } else if (error?.message) {
+      detail = error.message;
+    }
     elements.authLoading.innerHTML = `<strong>Não foi possível iniciar o acesso.</strong><span>${detail}</span>`;
     elements.authLoading.dataset.type = 'error';
   } finally {
